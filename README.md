@@ -447,11 +447,10 @@ A valid receipt with a valid approval establishes: **a holder of the issuer priv
 `omni-receipt` is an independent package in the same project family as [Omni](https://github.com/jiangyilun666/omni), a self-hosted desktop fleet of digital employees. It takes Omni's approval-fingerprint idea and its audit-chain habits and extends them into a portable, two-party artifact:
 
 - [**omni**](https://github.com/jiangyilun666/omni) — the host application. Its approval snapshots use the same `fingerprint(step.input)` and its audit log uses the same canonical JSON / SHA-256 approach; `auditAnchor` can carry the host's last audit event hash or chain root.
-- [**omni-guard**](https://github.com/jiangyilun666/omni-guard) — a drop-in trust guard for AI tool calls: deny-by-default risk classification, red lines, bounded previews, human approval bound to exact parameters and a masked hash-chained audit log. It is the enforcement/approval side; a receipt is the portable record handed to a third party.
+- [**omni-guard**](https://github.com/jiangyilun666/omni-guard) — a drop-in trust guard for AI tool calls: closed action catalog with conservative defaults (unknown actions are high-risk/irreversible and need approval), hard red lines, bounded previews, human approval bound to exact parameters and a masked hash-chained audit log. It is the enforcement/approval side; a receipt is the portable record handed to a third party.
 - [**omni-trust**](https://github.com/jiangyilun666/omni-trust) — policy kernel, red lines, URL safety and the append-only audit chain whose head can be referenced by `auditAnchor`.
 - [**omni-model-sign**](https://github.com/jiangyilun666/omni-model-sign) — provenance signatures for model files using the same ECDSA P-256 / SHA-256 / IEEE-P1363 pattern (via `node:crypto`). `omni-receipt` uses WebCrypto instead so verification can live in a browser.
 - [**omni-connector-contract**](https://github.com/jiangyilun666/omni-connector-contract) — connector protocol and the approval fingerprint that this format builds on.
-- Other sibling projects in the same family: [agent-contract](https://github.com/jiangyilun666/agent-contract), [agent-sandbox](https://github.com/jiangyilun666/agent-sandbox), [agent-supply](https://github.com/jiangyilun666/agent-supply), [agent-deal](https://github.com/jiangyilun666/agent-deal).
 
 No dependencies run in either direction between `omni-receipt` and those packages; the relationship is conceptual and format-level.
 
