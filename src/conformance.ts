@@ -27,6 +27,14 @@ import { issueApprovalAttestation, verifyApproval } from './approval.ts';
 import type { IssueApprovalInput } from './approval.ts';
 import { verifyReceiptBundle } from './bundle.ts';
 import type { VerifyReceiptBundleOptions } from './bundle.ts';
+import {
+  createChainCheckpoint,
+  verifyChainAgainstCheckpoint,
+  verifyChainCheckpoint,
+} from './checkpoint.ts';
+import type {
+  ChainCheckpoint, CreateChainCheckpointInput, VerifyChainAgainstCheckpointOptions, VerifyCheckpointOptions,
+} from './checkpoint.ts';
 import { canonicalJson, fingerprint } from './hash.ts';
 import { issueReceipt, verifyReceipt, verifyReceiptChain } from './receipt.ts';
 import type { IssueReceiptInput } from './receipt.ts';
@@ -39,7 +47,8 @@ export type ConformanceLevel = 'L1' | 'L2' | 'L3' | 'L4' | 'L5';
 export const CONFORMANCE_LEVELS: readonly ConformanceLevel[] = ['L1', 'L2', 'L3', 'L4', 'L5'];
 
 export type ConformanceCaseKind =
-  | 'canonical' | 'receipt' | 'approval' | 'chain' | 'bundle' | 'issue-receipt' | 'issue-approval';
+  | 'canonical' | 'receipt' | 'approval' | 'chain' | 'bundle' | 'issue-receipt' | 'issue-approval'
+  | 'checkpoint' | 'issue-checkpoint' | 'chain-checkpoint';
 
 /** A public key entry in the manifest. Public keys are resolved for verification options. */
 export interface ConformanceKeyEntry {
@@ -72,6 +81,9 @@ export interface ConformanceExpect {
   checked?: number;
   firstErrorIndex?: number;
   firstErrorSeq?: number;
+  /** chain-checkpoint cases: expected receipts verified by the chain step, checkpoint seq and first error placement. */
+  receiptsChecked?: number;
+  checkpointSeq?: number;
 }
 
 export interface ConformanceCase {
@@ -140,6 +152,73 @@ export const referenceConformanceImplementation: ConformanceImplementation = {
   issueReceipt,
   issueApprovalAttestation,
 };
+
+/**
+ * The operations a checkpoint-suite runner needs. Like `ConformanceImplementation`,
+ * supply your own (or spread `referenceCheckpointConformanceImplementation`) to
+ * run the checkpoint-v1 suite against another implementation.
+ */
+export interface CheckpointConformanceImplementation {
+  canonicalJson(value: unknown): string;
+  fingerprint(value: unknown): string;
+  verifyChainCheckpoint(checkpoint: unknown, options: VerifyCheckpointOptions): Promise<{
+    ok: boolean; trusted: boolean; digest?: string; errors: Array<{ code: string }>;
+  }>;
+  verifyChainAgainstCheckpoint(receipts: unknown, checkpoint: unknown, options: VerifyChainAgainstCheckpointOptions): Promise<{
+    ok: boolean; trusted: boolean; receiptsChecked: number; checkpointSeq?: number; digest?: string;
+    errors: Array<{ code: string; index?: number; seq?: number }>;
+  }>;
+  createChainCheckpoint?(input: CreateChainCheckpointInput): Promise<ChainCheckpoint>;
+}
+
+/** The reference implementation, wired to the checkpoint-suite runner. */
+export const referenceCheckpointConformanceImplementation: CheckpointConformanceImplementation = {
+  canonicalJson,
+  fingerprint,
+  verifyChainCheckpoint,
+  verifyChainAgainstCheckpoint,
+  createChainCheckpoint,
+};
+
+/** Parsed checkpoint vectors: same shape as receipt-v1 vectors (`manifest.checkpointVersion` must be 1). */
+export type CheckpointConformanceVectors = ConformanceVectors;
+
+export interface RunCheckpointConformanceOptions {
+  /** Replace any subset of the reference checkpoint operations, e.g. with another implementation. */
+  implementation?: Partial<CheckpointConformanceImplementation>;
+}
+
+/** Names of the committed conformance suites the combined runner understands. */
+export type ConformanceSuiteName = 'receipt-v1' | 'checkpoint-v1';
+
+/** Inputs for `runAllConformanceSuites`: the parsed suites to run (at least one). */
+export interface ConformanceSuiteSelection {
+  'receipt-v1'?: ConformanceVectors;
+  'checkpoint-v1'?: CheckpointConformanceVectors;
+}
+
+export interface ConformanceSuiteResult extends ConformanceReport {
+  /** Suite key, e.g. `receipt-v1` or `checkpoint-v1`. */
+  name: ConformanceSuiteName;
+}
+
+export interface AllConformanceReport {
+  ok: boolean;
+  /** Always `all`: cumulative over every suite that was run. */
+  suite: 'all';
+  total: number;
+  passed: number;
+  failed: number;
+  /** Cumulative totals across suites. */
+  cumulative: { total: number; passed: number; failed: number; ok: boolean };
+  /** Per-suite results in run order (`receipt-v1` then `checkpoint-v1`). */
+  suites: ConformanceSuiteResult[];
+}
+
+export interface AllConformanceOptions {
+  receiptImplementation?: Partial<ConformanceImplementation>;
+  checkpointImplementation?: Partial<CheckpointConformanceImplementation>;
+}
 
 export interface ConformanceCaseReport {
   id: string;
@@ -558,5 +637,276 @@ export async function runConformanceVectors(
     byKind,
     levels,
     cases,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Checkpoint-v1 conformance suite (`vectors/checkpoint-v1/`)
+// ---------------------------------------------------------------------------
+
+/** Shallow copy of an object without its `signature` member. */
+function withoutSignature(value: unknown): unknown {
+  if (!isRecord(value)) return value;
+  const body: Record<string, unknown> = {};
+  for (const key of Object.keys(value)) {
+    if (key === 'signature') continue;
+    body[key] = value[key];
+  }
+  return body;
+}
+
+function checkpointVerifyOptions(
+  manifest: ConformanceManifest,
+  files: Record<string, unknown>,
+  options: Record<string, unknown>,
+): VerifyCheckpointOptions {
+  const signer = resolveJwkOption(manifest, files, options, 'signerKey', 'signerPublicKeyJwk');
+  const out: VerifyCheckpointOptions = {};
+  if (signer !== undefined) out.signerPublicKeyJwk = signer;
+  if (options.now !== undefined) out.now = options.now as VerifyCheckpointOptions['now'];
+  if (options.maxAgeMs !== undefined) out.maxAgeMs = options.maxAgeMs as number;
+  if (options.expectedSignerKeyId !== undefined) out.expectedSignerKeyId = options.expectedSignerKeyId as string;
+  return out;
+}
+
+function chainCheckpointOptions(
+  manifest: ConformanceManifest,
+  files: Record<string, unknown>,
+  options: Record<string, unknown>,
+): VerifyChainAgainstCheckpointOptions {
+  const issuer = resolveJwkOption(manifest, files, options, 'issuerKey', 'issuerPublicKeyJwk');
+  const approver = resolveJwkOption(manifest, files, options, 'approverKey', 'approverPublicKeyJwk');
+  const signer = resolveJwkOption(manifest, files, options, 'signerKey', 'signerPublicKeyJwk');
+  const out: VerifyChainAgainstCheckpointOptions = { issuerPublicKeyJwk: issuer as PublicKeyJwk };
+  if (approver !== undefined) out.approverPublicKeyJwk = approver;
+  if (signer !== undefined) out.signerPublicKeyJwk = signer;
+  if (options.now !== undefined) out.now = options.now as VerifyChainAgainstCheckpointOptions['now'];
+  if (options.requireApproval !== undefined) out.requireApproval = options.requireApproval as boolean;
+  if (options.expectedIssuerKeyId !== undefined) out.expectedIssuerKeyId = options.expectedIssuerKeyId as string;
+  if (options.expectedApproverKeyId !== undefined) out.expectedApproverKeyId = options.expectedApproverKeyId as string;
+  if (options.expectedSignerKeyId !== undefined) out.expectedSignerKeyId = options.expectedSignerKeyId as string;
+  if (options.maxAgeMs !== undefined) out.maxAgeMs = options.maxAgeMs as number;
+  return out;
+}
+
+async function runCheckpointCase(
+  manifest: ConformanceManifest,
+  files: Record<string, unknown>,
+  testCase: ConformanceCase,
+  impl: CheckpointConformanceImplementation,
+): Promise<string[]> {
+  const problems: string[] = [];
+  const expect = (testCase.expect ?? {}) as ConformanceExpect;
+  const options = (testCase.options ?? {}) as Record<string, unknown>;
+  if (!isRecord(testCase)) return ['suite defect: case must be an object'];
+  if (typeof testCase.id !== 'string' || testCase.id.length === 0) return ['suite defect: case id must be a non-empty string'];
+  if (typeof expect.ok !== 'boolean') return ['suite defect: expect.ok must be a boolean'];
+  if (expect.ok === false && (!Array.isArray(expect.errorCodes) || expect.errorCodes.length === 0)) {
+    return ['suite defect: a failing case must list at least one expected errorCode'];
+  }
+  const expectedCodes = Array.isArray(expect.errorCodes) ? expect.errorCodes : [];
+  if (expect.ok === true && expectedCodes.length > 0) {
+    problems.push(`suite defect: expect.ok is true but expect.errorCodes is non-empty (${JSON.stringify(expectedCodes)})`);
+  }
+  const compareCommon = (actualOk: boolean, actualCodes: Iterable<string>): void => {
+    if (actualOk !== expect.ok) problems.push(`ok mismatch: expected ${String(expect.ok)}, got ${String(actualOk)}`);
+    if (!sameSet(actualCodes, expectedCodes)) {
+      const got = distinctSorted(actualCodes);
+      problems.push(`error code set mismatch: expected ${JSON.stringify(distinctSorted(expectedCodes))}, got ${JSON.stringify(got)}`);
+    }
+  };
+
+  switch (testCase.kind) {
+    case 'checkpoint': {
+      const checkpointValue = resolveFile(files, testCase.input, 'checkpoint input');
+      const result = await impl.verifyChainCheckpoint(checkpointValue, checkpointVerifyOptions(manifest, files, options));
+      compareCommon(result.ok, result.errors.map((issue) => issue.code));
+      if (expect.digest !== undefined && result.digest !== expect.digest) {
+        problems.push(`digest mismatch: expected ${expect.digest}, got ${String(result.digest)}`);
+      }
+      if (expect.trusted !== undefined && result.trusted !== expect.trusted) {
+        problems.push(`trusted mismatch: expected ${expect.trusted}, got ${String(result.trusted)}`);
+      }
+      break;
+    }
+    case 'chain-checkpoint': {
+      if (!isRecord(testCase.input)) return ['suite defect: chain-checkpoint input must be an object {receipts, checkpoint}'];
+      const input = testCase.input;
+      if (!hasOwn(input, 'checkpoint')) return ['suite defect: chain-checkpoint input.checkpoint is required'];
+      if (!hasOwn(input, 'receipts')) return ['suite defect: chain-checkpoint input.receipts is required'];
+      const checkpointValue = resolveFile(files, input.checkpoint, 'chain-checkpoint checkpoint');
+      let receiptsValue: unknown;
+      if (Array.isArray(input.receipts)) {
+        receiptsValue = input.receipts.map((ref, index) => resolveFile(files, ref, `chain-checkpoint receipts[${index}]`));
+      } else {
+        receiptsValue = input.receipts;
+      }
+      const result = await impl.verifyChainAgainstCheckpoint(receiptsValue, checkpointValue, chainCheckpointOptions(manifest, files, options));
+      compareCommon(result.ok, result.errors.map((issue) => issue.code));
+      if (expect.trusted !== undefined && result.trusted !== expect.trusted) {
+        problems.push(`trusted mismatch: expected ${expect.trusted}, got ${String(result.trusted)}`);
+      }
+      if (expect.receiptsChecked !== undefined && result.receiptsChecked !== expect.receiptsChecked) {
+        problems.push(`receiptsChecked mismatch: expected ${expect.receiptsChecked}, got ${String(result.receiptsChecked)}`);
+      }
+      if (expect.checkpointSeq !== undefined && result.checkpointSeq !== expect.checkpointSeq) {
+        problems.push(`checkpointSeq mismatch: expected ${expect.checkpointSeq}, got ${String(result.checkpointSeq)}`);
+      }
+      const first = result.errors[0];
+      if (expect.firstErrorIndex !== undefined && first?.index !== expect.firstErrorIndex) {
+        problems.push(`first error index mismatch: expected ${expect.firstErrorIndex}, got ${String(first?.index)}`);
+      }
+      if (expect.firstErrorSeq !== undefined && first?.seq !== expect.firstErrorSeq) {
+        problems.push(`first error seq mismatch: expected ${expect.firstErrorSeq}, got ${String(first?.seq)}`);
+      }
+      break;
+    }
+    case 'issue-checkpoint': {
+      if (typeof impl.createChainCheckpoint !== 'function') return ['implementation does not provide createChainCheckpoint'];
+      if (!Array.isArray(testCase.input)) return ['suite defect: issue-checkpoint input must be an array of fixture paths'];
+      const receipts = testCase.input.map((ref, index) => resolveFile(files, ref, `issue-checkpoint input[${index}]`));
+      const signerKeyName = options.signerKey;
+      if (typeof signerKeyName !== 'string') return ['suite defect: issue-checkpoint options.signerKey must name a manifest key'];
+      if (options.signer !== undefined && !isRecord(options.signer)) return ['suite defect: issue-checkpoint options.signer must be an object'];
+      const signerEntry = (manifest.keys ?? []).find((key) => key.name === signerKeyName);
+      const signerKeyId = typeof options.signerKeyId === 'string' ? options.signerKeyId : (signerEntry?.keyId ?? signerKeyName);
+      let issued: ChainCheckpoint;
+      try {
+        issued = await impl.createChainCheckpoint({
+          receipts,
+          signerKeyId,
+          ...(isRecord(options.signer) ? { signer: options.signer as { id?: string; name?: string } } : {}),
+          privateKeyJwk: privateKeyFor(manifest, files, signerKeyName),
+          ...(options.issuedAt !== undefined ? { issuedAt: options.issuedAt as CreateChainCheckpointInput['issuedAt'] } : {}),
+          ...(options.chainId !== undefined ? { chainId: options.chainId as string } : {}),
+          ...(options.now !== undefined ? { now: options.now as CreateChainCheckpointInput['now'] } : {}),
+        });
+      } catch (error) {
+        problems.push(`createChainCheckpoint threw: ${error instanceof Error ? error.message : String(error)}`);
+        break;
+      }
+      const bodyDigest = impl.fingerprint(withoutSignature(issued));
+      if (expect.digest !== undefined && bodyDigest !== expect.digest) {
+        problems.push(`issued checkpoint body digest mismatch: expected ${expect.digest}, got ${String(bodyDigest)}`);
+      }
+      const verifyOptions = checkpointVerifyOptions(manifest, files, { signerKey: signerKeyName, ...options });
+      const result = await impl.verifyChainCheckpoint(issued, verifyOptions);
+      compareCommon(result.ok, result.errors.map((issue) => issue.code));
+      if (expect.trusted !== undefined && result.trusted !== expect.trusted) {
+        problems.push(`trusted mismatch: expected ${expect.trusted}, got ${String(result.trusted)}`);
+      }
+      break;
+    }
+    default:
+      return [`suite defect: unknown checkpoint case kind ${JSON.stringify((testCase as { kind?: unknown }).kind)}`];
+  }
+  return problems;
+}
+
+/**
+ * Run the checkpoint-v1 vector suite (`vectors/checkpoint-v1/`) against an
+ * implementation and report per-case results. The manifest must carry
+ * `checkpointVersion: 1`; `formatVersion` is the suite's own format version (1).
+ * Throws only for a malformed suite; case mismatches are reported as failed
+ * cases. Never performs I/O.
+ */
+export async function runCheckpointConformanceVectors(
+  vectors: CheckpointConformanceVectors,
+  options: RunCheckpointConformanceOptions = {},
+): Promise<ConformanceReport> {
+  if (!isRecord(vectors)) throw suiteError('vectors must be an object {manifest, files}');
+  validateManifest(vectors.manifest);
+  const manifest = vectors.manifest;
+  if (manifest['checkpointVersion'] !== 1) {
+    throw suiteError(`unsupported manifest.checkpointVersion ${String(manifest['checkpointVersion'])}; this runner implements checkpointVersion 1`);
+  }
+  if (!isRecord(vectors.files)) throw suiteError('vectors.files must be an object mapping relative paths to parsed JSON');
+  const files = vectors.files;
+  const impl: CheckpointConformanceImplementation = {
+    ...referenceCheckpointConformanceImplementation,
+    ...(options.implementation ?? {}),
+  };
+
+  const cases: ConformanceCaseReport[] = [];
+  for (const testCase of manifest.cases) {
+    let problems: string[];
+    try {
+      problems = await runCheckpointCase(manifest, files, testCase, impl);
+    } catch (error) {
+      problems = [`suite/runner error: ${error instanceof Error ? error.message : String(error)}`];
+    }
+    cases.push({
+      id: testCase.id,
+      kind: testCase.kind,
+      levels: Array.isArray(testCase.levels) ? testCase.levels : [],
+      passed: problems.length === 0,
+      problems,
+    });
+  }
+
+  const byKind: Record<string, { total: number; passed: number; failed: number }> = {};
+  for (const entry of cases) {
+    const bucket = (byKind[entry.kind] ??= { total: 0, passed: 0, failed: 0 });
+    bucket.total += 1;
+    if (entry.passed) bucket.passed += 1;
+    else bucket.failed += 1;
+  }
+  const levels: Partial<Record<ConformanceLevel, ConformanceLevelReport>> = {};
+  for (let index = 0; index < CONFORMANCE_LEVELS.length; index += 1) {
+    const level = CONFORMANCE_LEVELS[index] as ConformanceLevel;
+    const included = new Set(CONFORMANCE_LEVELS.slice(0, index + 1));
+    const tagged = cases.filter((entry) => entry.levels.some((tag) => included.has(tag as ConformanceLevel)));
+    if (tagged.length === 0) continue;
+    const passed = tagged.filter((entry) => entry.passed).length;
+    levels[level] = { total: tagged.length, passed, failed: tagged.length - passed, ok: passed === tagged.length };
+  }
+  const passed = cases.filter((entry) => entry.passed).length;
+  return {
+    suite: manifest.suite,
+    suiteVersion: manifest.suiteVersion,
+    formatVersion: manifest.formatVersion,
+    ok: passed === cases.length,
+    total: cases.length,
+    passed,
+    failed: cases.length - passed,
+    byKind,
+    levels,
+    cases,
+  };
+}
+
+/**
+ * Run several conformance suites (receipt-v1 and/or checkpoint-v1) and return
+ * per-suite results plus cumulative totals. Throws only for malformed suite
+ * inputs. Never performs I/O.
+ */
+export async function runAllConformanceSuites(
+  suites: ConformanceSuiteSelection,
+  options: AllConformanceOptions = {},
+): Promise<AllConformanceReport> {
+  if (!isRecord(suites)) throw suiteError('suites must be an object of parsed suites');
+  const results: ConformanceSuiteResult[] = [];
+  const receipt = suites['receipt-v1'] as ConformanceVectors | undefined;
+  if (receipt !== undefined) {
+    const report = await runConformanceVectors(receipt, options.receiptImplementation !== undefined ? { implementation: options.receiptImplementation } : {});
+    results.push({ name: 'receipt-v1', ...report });
+  }
+  const checkpoint = suites['checkpoint-v1'] as CheckpointConformanceVectors | undefined;
+  if (checkpoint !== undefined) {
+    const report = await runCheckpointConformanceVectors(checkpoint, options.checkpointImplementation !== undefined ? { implementation: options.checkpointImplementation } : {});
+    results.push({ name: 'checkpoint-v1', ...report });
+  }
+  if (results.length === 0) throw suiteError('at least one suite (receipt-v1 or checkpoint-v1) must be supplied');
+  const total = results.reduce((sum, entry) => sum + entry.total, 0);
+  const passed = results.reduce((sum, entry) => sum + entry.passed, 0);
+  const failed = total - passed;
+  return {
+    ok: failed === 0,
+    suite: 'all',
+    total,
+    passed,
+    failed,
+    cumulative: { total, passed, failed, ok: failed === 0 },
+    suites: results,
   };
 }

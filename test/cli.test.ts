@@ -332,22 +332,57 @@ test('verify-bundle reports pinned trust, unpinned warning and --require-trusted
   assert.match(privatePin.stderr, /private key/i);
 });
 
-test('conformance runs the committed suite and exits 1 for a failing vector suite, 2 for a broken one', () => {
+test('conformance runs the committed suites by default and exits 1 for a failing vector suite, 2 for a broken one', () => {
   const ok = run(['conformance', '--json']);
   assert.equal(ok.status, 0, ok.stderr);
   const report = JSON.parse(ok.stdout);
-  assert.equal(report.suite, 'omni-receipt-conformance');
-  assert.equal(report.formatVersion, 1);
+  assert.equal(report.suite, 'all');
   assert.equal(report.ok, true);
   assert.equal(report.failed, 0);
   assert.equal(report.passed, report.total);
-  assert.ok(report.total >= 70);
-  assert.equal(report.levels.L5.ok, true);
+  assert.deepEqual(report.cumulative, { total: report.total, passed: report.total, failed: 0, ok: true });
+  assert.deepEqual(report.suites.map((suite: { name: string }) => suite.name), ['receipt-v1', 'checkpoint-v1']);
+  const receipt = report.suites.find((suite: { name: string }) => suite.name === 'receipt-v1');
+  const checkpoint = report.suites.find((suite: { name: string }) => suite.name === 'checkpoint-v1');
+  assert.equal(receipt.suite, 'omni-receipt-conformance');
+  assert.equal(receipt.formatVersion, 1);
+  assert.equal(receipt.total, 80);
+  assert.equal(receipt.ok, true);
+  assert.equal(receipt.levels.L5.ok, true);
+  assert.equal(checkpoint.suite, 'omni-receipt-checkpoint-conformance');
+  assert.equal(checkpoint.ok, true);
+  assert.ok(checkpoint.total >= 40);
+  assert.equal(report.total, receipt.total + checkpoint.total);
+
+  // A single suite still reports its own fields at the top level (backwards-friendly), plus cumulative totals.
+  const single = run(['conformance', '--suite', 'receipt-v1', '--json']);
+  assert.equal(single.status, 0, single.stderr);
+  const singleReport = JSON.parse(single.stdout);
+  assert.equal(singleReport.suite, 'omni-receipt-conformance');
+  assert.equal(singleReport.formatVersion, 1);
+  assert.equal(singleReport.total, 80);
+  assert.equal(singleReport.levels.L5.ok, true);
+  assert.equal(singleReport.cumulative.total, 80);
+  assert.equal(singleReport.suites.length, 1);
+
+  const checkpointOnly = run(['conformance', '--suite', 'checkpoint-v1', '--json']);
+  assert.equal(checkpointOnly.status, 0, checkpointOnly.stderr);
+  const checkpointReport = JSON.parse(checkpointOnly.stdout);
+  assert.equal(checkpointReport.suite, 'omni-receipt-checkpoint-conformance');
+  assert.equal(checkpointReport.total, checkpoint.total);
+  assert.equal(checkpointReport.cumulative.ok, true);
 
   const human = run(['conformance']);
   assert.equal(human.status, 0, human.stderr);
-  assert.match(human.stdout, new RegExp(`${report.total}/${report.total} cases passed, 0 failed`));
+  assert.match(human.stdout, new RegExp(`TOTAL: ${report.total}/${report.total} cases passed, 0 failed`));
+  assert.match(human.stdout, /=== receipt-v1 ===/);
+  assert.match(human.stdout, /=== checkpoint-v1 ===/);
   assert.match(human.stdout, /L5: \d+\/\d+ PASS/);
+  const singleHuman = run(['conformance', '--suite', 'receipt-v1']);
+  assert.equal(singleHuman.status, 0, singleHuman.stderr);
+  assert.match(singleHuman.stdout, /80\/80 cases passed, 0 failed/);
+  assert.equal(run(['conformance', '--suite', 'nope']).status, 2);
+  assert.equal(run(['conformance', '--suite', 'all', '--vectors', REPO]).status, 2);
 
   // A small custom suite with a wrong canonical expectation must fail (exit 1, FAIL line).
   const failingDir = tempDir();
@@ -384,7 +419,10 @@ test('conformance runs the committed suite and exits 1 for a failing vector suit
 test('global help, version and unknown commands follow the documented exit codes', () => {
   const help = run(['--help']);
   assert.equal(help.status, 0);
-  for (const command of ['keygen', 'verify', 'verify-chain', 'verify-bundle', 'inspect', 'digest', 'conformance']) {
+  for (const command of [
+    'keygen', 'verify', 'verify-chain', 'verify-bundle', 'inspect', 'digest', 'conformance',
+    'checkpoint', 'verify-checkpoint', 'rotation', 'verify-rotation', 'revocation', 'verify-revocation', 'check-revocation',
+  ]) {
     assert.match(help.stdout, new RegExp(command));
   }
   assert.match(help.stdout, /EXIT CODES/);
@@ -397,7 +435,7 @@ test('global help, version and unknown commands follow the documented exit codes
   const version = run(['--version']);
   assert.equal(version.status, 0);
   assert.equal(version.stdout.trim(), PKG_VERSION);
-  assert.equal(PKG_VERSION, '0.3.0');
+  assert.equal(PKG_VERSION, '0.4.0');
 
   const noArgs = run([]);
   assert.equal(noArgs.status, 2);

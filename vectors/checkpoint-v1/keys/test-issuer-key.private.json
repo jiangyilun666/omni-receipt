@@ -1,0 +1,15 @@
+{
+  "name": "test-issuer-key",
+  "role": "issuer",
+  "keyId": "test-issuer-key",
+  "keyFingerprint": "7dad662f8ddd0e55c667bce0d580d9d749bc39975f992f2c0d151ba25a0acc84",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed PRIVATE key for omni-receipt conformance vectors and local demos. Never use it in production.",
+  "privateKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "RdlJfExsaqqxZplhhBUROfRubtVOXY-OmRqtivKNZqg",
+    "y": "7nMNzUMZcpaMCADlnslI2F8D7CUE39SqV7QD7mph9VI",
+    "d": "EhWpzYvhT4q6aCnqFqENsADXE5YNsfZaOv3MAtxHY2s"
+  }
+}

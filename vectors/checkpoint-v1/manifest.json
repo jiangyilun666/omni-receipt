@@ -1,0 +1,1124 @@
+{
+  "suite": "omni-receipt-checkpoint-conformance",
+  "suiteVersion": "1.0.0",
+  "formatVersion": 1,
+  "checkpointVersion": 1,
+  "description": "Conformance vectors for signed chain checkpoints (checkpointVersion 1) of omni-receipt format v1: checkpoint verification (pinned signer, tampered fields/signature/envelope/version, wrong/missing signer, freshness), checkpoint issuance from a contiguous chain, and verifying a receipt chain against a checkpoint (happy path with extra receipts, truncation, forks, chainId mismatch, malformed inputs). Keys are FIXED TEST-ONLY keys; never use them in production.",
+  "specification": "SPEC.md §16 and vectors/checkpoint-v1/README.md",
+  "passCriteria": "Every case must match its expect block exactly where recorded: ok; the SET of distinct error codes (order ignored); trusted; recorded digests; for chain-checkpoint additionally receiptsChecked, checkpointSeq and the first error index/seq. Failure cases must produce at least one error code.",
+  "keys": [
+    {
+      "name": "test-checkpoint-key",
+      "role": "checkpoint-signer",
+      "keyId": "test-checkpoint-key",
+      "keyFingerprint": "1b8a643569062c606e19196e82b5ebf62e1ac1417f96e0c63a44308c254e807d",
+      "publicKey": "keys/test-checkpoint-key.public.json",
+      "privateKey": "keys/test-checkpoint-key.private.json",
+      "testOnly": true,
+      "warning": "TEST ONLY — fixed key for conformance vectors and local demos. Never use it in production."
+    },
+    {
+      "name": "test-checkpoint-other-key",
+      "role": "checkpoint-signer-wrong",
+      "keyId": "test-checkpoint-other-key",
+      "keyFingerprint": "0910a751ab31aa8b49d30be5d71ddc0fb02fc888162ad6fc0effe449e216b555",
+      "publicKey": "keys/test-checkpoint-other-key.public.json",
+      "privateKey": "keys/test-checkpoint-other-key.private.json",
+      "testOnly": true,
+      "warning": "TEST ONLY — fixed key for conformance vectors and local demos. Never use it in production."
+    },
+    {
+      "name": "test-issuer-key",
+      "role": "issuer",
+      "keyId": "test-issuer-key",
+      "keyFingerprint": "7dad662f8ddd0e55c667bce0d580d9d749bc39975f992f2c0d151ba25a0acc84",
+      "publicKey": "keys/test-issuer-key.public.json",
+      "privateKey": "keys/test-issuer-key.private.json",
+      "testOnly": true,
+      "warning": "TEST ONLY — fixed key for conformance vectors and local demos. Never use it in production."
+    },
+    {
+      "name": "test-other-key",
+      "role": "wrong-issuer",
+      "keyId": "test-other-key",
+      "keyFingerprint": "2d29b4427076a25f5ca916a0eed610521f90b68c68d437c31bfbff5649074796",
+      "publicKey": "keys/test-other-key.public.json",
+      "privateKey": "keys/test-other-key.private.json",
+      "testOnly": true,
+      "warning": "TEST ONLY — fixed key for conformance vectors and local demos. Never use it in production."
+    }
+  ],
+  "schemaExpectations": {
+    "cases/chain/receipt-1.json": true,
+    "cases/chain/receipt-2.json": true,
+    "cases/chain/receipt-3.json": true,
+    "cases/chain/receipt-2-tampered.json": true,
+    "cases/chain/receipt-seq-gap.json": true,
+    "cases/chain/receipt-bad-prev.json": true,
+    "cases/chain/receipt-other-chain-id.json": true,
+    "cases/chain/not-a-receipt.json": false,
+    "cases/checkpoint/valid.json": true,
+    "cases/checkpoint/valid-with-extra-member.json": true,
+    "cases/checkpoint/valid-seq2.json": true,
+    "cases/checkpoint/valid-relabelled-signer.json": true,
+    "cases/checkpoint/tampered-chain-id.json": true,
+    "cases/checkpoint/tampered-seq.json": true,
+    "cases/checkpoint/tampered-head-digest.json": true,
+    "cases/checkpoint/tampered-head-receipt-id.json": true,
+    "cases/checkpoint/tampered-issued-at.json": true,
+    "cases/checkpoint/tampered-signer-key-id.json": true,
+    "cases/checkpoint/tampered-signer-name.json": true,
+    "cases/checkpoint/tampered-extra-member.json": true,
+    "cases/checkpoint/tampered-signature-bytes.json": true,
+    "cases/checkpoint/malformed-signature-alg.json": false,
+    "cases/checkpoint/malformed-signature-encoding.json": false,
+    "cases/checkpoint/unsupported-version.json": false,
+    "cases/checkpoint/malformed-missing-signer.json": false,
+    "cases/checkpoint/malformed-bad-head-digest.json": false,
+    "cases/checkpoint/malformed-bad-issued-at.json": false,
+    "cases/checkpoint/malformed-seq-zero.json": false,
+    "cases/checkpoint/malformed-empty-chain-id.json": false,
+    "cases/checkpoint/not-a-checkpoint.json": false,
+    "cases/checkpoint/fork-head-digest.json": true,
+    "cases/checkpoint/fork-head-receipt-id.json": true,
+    "cases/checkpoint/chain-mismatch.json": true,
+    "cases/checkpoint/seq-beyond.json": true
+  },
+  "cases": [
+    {
+      "id": "checkpoint-valid",
+      "kind": "checkpoint",
+      "description": "A valid checkpoint verifies (and is trusted) with the pinned signer key, the expected signer keyId and a passing maxAgeMs freshness policy.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "expectedSignerKeyId": "test-checkpoint-key",
+        "now": "2026-12-16T10:01:30.000Z",
+        "maxAgeMs": 60000
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true,
+        "digest": "2d4acc8cad0fa57f9b04ba4a532434b4aea4347348061ba8ad781429536693ec"
+      }
+    },
+    {
+      "id": "checkpoint-valid-extra-signed-member",
+      "kind": "checkpoint",
+      "description": "Extra members other than `signature` are covered by the signature: a validly signed checkpoint with an extra member verifies and has a different canonical digest.",
+      "input": "cases/checkpoint/valid-with-extra-member.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true,
+        "digest": "242885e6a0494c3c79835d20b9d9237c63f68e9a0a2a8ad778fbf841b890bc49"
+      }
+    },
+    {
+      "id": "checkpoint-valid-no-age-policy",
+      "kind": "checkpoint",
+      "description": "Without maxAgeMs no age limit is applied; signer.keyId is a label and trust comes from the pinned key.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "now": "2030-01-01T00:00:00.000Z"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true
+      }
+    },
+    {
+      "id": "checkpoint-label-is-not-trust",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signer.keyId is a different label but which is signed by the pinned checkpoint key verifies and is trusted by the KEY pin.",
+      "input": "cases/checkpoint/valid-relabelled-signer.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true
+      }
+    },
+    {
+      "id": "checkpoint-missing-pin",
+      "kind": "checkpoint",
+      "description": "A checkpoint embeds no key: without a pinned signer key verification fails closed.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": null,
+        "now": "2026-12-16T10:01:30.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signer-key-missing"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-wrong-signer-key",
+      "kind": "checkpoint",
+      "description": "A different (wrong) pinned signer key does not verify the checkpoint signature.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": "test-checkpoint-other-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-signer-key-id-mismatch",
+      "kind": "checkpoint",
+      "description": "A supplied expectedSignerKeyId that differs from signer.keyId is rejected.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "expectedSignerKeyId": "some-other-label"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signer-key-id-mismatch"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-expired",
+      "kind": "checkpoint",
+      "description": "With maxAgeMs, a checkpoint older than the policy at the evaluation time is expired.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "now": "2026-12-16T10:02:00.001Z",
+        "maxAgeMs": 60000
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-expired"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-not-yet-valid",
+      "kind": "checkpoint",
+      "description": "With maxAgeMs, a checkpoint whose issuedAt is after the evaluation time is not yet valid.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "now": "2026-12-16T10:00:30.000Z",
+        "maxAgeMs": 60000
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-not-yet-valid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-bad-max-age",
+      "kind": "checkpoint",
+      "description": "A negative maxAgeMs policy is an invalid option.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "now": "2026-12-16T10:01:30.000Z",
+        "maxAgeMs": -1
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-invalid-options"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-bad-now",
+      "kind": "checkpoint",
+      "description": "An unparseable evaluation time is an invalid option.",
+      "input": "cases/checkpoint/valid.json",
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "now": "not-a-time",
+        "maxAgeMs": 60000
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-invalid-options"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-chain-id",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-chain-id).",
+      "input": "cases/checkpoint/tampered-chain-id.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-seq",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-seq).",
+      "input": "cases/checkpoint/tampered-seq.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-head-digest",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-head-digest).",
+      "input": "cases/checkpoint/tampered-head-digest.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-head-receipt-id",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-head-receipt-id).",
+      "input": "cases/checkpoint/tampered-head-receipt-id.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-issued-at",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-issued-at).",
+      "input": "cases/checkpoint/tampered-issued-at.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-signer-key-id",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-signer-key-id).",
+      "input": "cases/checkpoint/tampered-signer-key-id.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-signer-name",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-signer-name).",
+      "input": "cases/checkpoint/tampered-signer-name.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-extra-member",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-extra-member).",
+      "input": "cases/checkpoint/tampered-extra-member.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-tamper-signature-bytes",
+      "kind": "checkpoint",
+      "description": "A checkpoint whose signed field or signature was altered after signing is rejected as a signature failure (tampered-signature-bytes).",
+      "input": "cases/checkpoint/tampered-signature-bytes.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-malformed-signature-alg",
+      "kind": "checkpoint",
+      "description": "A signature envelope with alg other than ES256 is a structure-level checkpoint error.",
+      "input": "cases/checkpoint/malformed-signature-alg.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-invalid-signature"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-malformed-signature-encoding",
+      "kind": "checkpoint",
+      "description": "A signature value that is not 64-byte base64url is a structure-level checkpoint error.",
+      "input": "cases/checkpoint/malformed-signature-encoding.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-invalid-signature"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-unsupported-version",
+      "kind": "checkpoint",
+      "description": "checkpointVersion other than 1 is rejected before signature verification.",
+      "input": "cases/checkpoint/unsupported-version.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-unsupported-version"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-malformed-missing-signer",
+      "kind": "checkpoint",
+      "description": "A checkpoint without a signer object is structurally invalid.",
+      "input": "cases/checkpoint/malformed-missing-signer.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-checkpoint"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-malformed-bad-head-digest",
+      "kind": "checkpoint",
+      "description": "A headDigest that is not 64 lowercase hex characters is structurally invalid.",
+      "input": "cases/checkpoint/malformed-bad-head-digest.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-checkpoint"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-malformed-bad-issued-at",
+      "kind": "checkpoint",
+      "description": "A non-canonical issuedAt is structurally invalid.",
+      "input": "cases/checkpoint/malformed-bad-issued-at.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-checkpoint"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-malformed-seq-zero",
+      "kind": "checkpoint",
+      "description": "seq must be an integer >= 1.",
+      "input": "cases/checkpoint/malformed-seq-zero.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-checkpoint"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-malformed-empty-chain-id",
+      "kind": "checkpoint",
+      "description": "chainId must be a non-empty string.",
+      "input": "cases/checkpoint/malformed-empty-chain-id.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-checkpoint"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "checkpoint-not-a-checkpoint",
+      "kind": "checkpoint",
+      "description": "A non-object / non-checkpoint input is rejected without throwing.",
+      "input": "cases/checkpoint/not-a-checkpoint.json",
+      "options": {
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-checkpoint",
+          "checkpoint-unsupported-version",
+          "checkpoint-invalid-signature"
+        ],
+        "trusted": false
+      }
+    },
+    {
+      "id": "issue-checkpoint-valid",
+      "kind": "issue-checkpoint",
+      "description": "Issue a checkpoint from a contiguous 3-receipt chain starting at seq 1 with the test-only checkpoint key; the canonical body digest is deterministic and the issued checkpoint verifies.",
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "signerKeyId": "test-checkpoint-key",
+        "signer": {
+          "id": "checkpoint-service",
+          "name": "Test checkpoint service"
+        },
+        "issuedAt": "2026-12-16T10:01:00.000Z",
+        "now": "2026-12-16T10:01:30.000Z",
+        "maxAgeMs": 60000,
+        "expectedSignerKeyId": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true,
+        "digest": "2d4acc8cad0fa57f9b04ba4a532434b4aea4347348061ba8ad781429536693ec"
+      }
+    },
+    {
+      "id": "issue-checkpoint-seq2",
+      "kind": "issue-checkpoint",
+      "description": "Issuing over a 2-receipt chain records seq 2 and the digest of the head receipt at seq 2.",
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-2.json"
+      ],
+      "options": {
+        "signerKey": "test-checkpoint-key",
+        "signerKeyId": "test-checkpoint-key",
+        "signer": {
+          "id": "checkpoint-service",
+          "name": "Test checkpoint service"
+        },
+        "issuedAt": "2026-12-16T10:01:00.000Z",
+        "now": "2026-12-16T10:01:30.000Z",
+        "maxAgeMs": 60000,
+        "expectedSignerKeyId": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true,
+        "digest": "6e940667d744fdd4d705ade0af8ad92415a28043719e190bcb633e0b13f719fd"
+      }
+    },
+    {
+      "id": "issue-checkpoint-other-label",
+      "kind": "issue-checkpoint",
+      "description": "Issuing with the other test-only signer key and a custom signerKeyId produces a checkpoint that verifies with that key.",
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "signerKey": "test-checkpoint-other-key",
+        "signerKeyId": "other-checkpoint-label",
+        "signer": {
+          "id": "checkpoint-service",
+          "name": "Test checkpoint service"
+        },
+        "issuedAt": "2026-12-16T10:01:00.000Z",
+        "now": "2026-12-16T10:01:30.000Z",
+        "expectedSignerKeyId": "other-checkpoint-label"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true,
+        "digest": "6549d5f5b6aceb220076fbc1b71fe8f5a875a94e383d02019be9a4b5f4b9328c"
+      }
+    },
+    {
+      "id": "chain-checkpoint-valid",
+      "kind": "chain-checkpoint",
+      "description": "A full chain verifies and matches a trusted checkpoint over its head at seq 3.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key",
+        "expectedSignerKeyId": "test-checkpoint-key",
+        "now": "2026-12-16T10:01:30.000Z",
+        "maxAgeMs": 60000
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true,
+        "receiptsChecked": 3,
+        "checkpointSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-extra-receipts-allowed",
+      "kind": "chain-checkpoint",
+      "description": "A checkpoint at seq 2 still matches a chain of 3 receipts: receipts after checkpoint.seq are allowed when the prefix matches.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid-seq2.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key",
+        "now": "2026-12-16T10:01:30.000Z"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "trusted": true,
+        "receiptsChecked": 3,
+        "checkpointSeq": 2
+      }
+    },
+    {
+      "id": "chain-checkpoint-truncated",
+      "kind": "chain-checkpoint",
+      "description": "A chain that ends before the trusted checkpoint seq is detected as truncation (chain-behind-checkpoint); the truncated chain still verifies on its own.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-behind-checkpoint"
+        ],
+        "trusted": false,
+        "receiptsChecked": 2,
+        "checkpointSeq": 3,
+        "firstErrorIndex": 2,
+        "firstErrorSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-fork-head-digest",
+      "kind": "chain-checkpoint",
+      "description": "A validly signed checkpoint that disagrees with the chain is detected (checkpoint-fork); the checkpoint itself verifies and the chain verifies.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/fork-head-digest.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-fork"
+        ],
+        "trusted": false,
+        "receiptsChecked": 3,
+        "checkpointSeq": 3,
+        "firstErrorIndex": 2,
+        "firstErrorSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-fork-head-receipt-id",
+      "kind": "chain-checkpoint",
+      "description": "A validly signed checkpoint that disagrees with the chain is detected (checkpoint-fork); the checkpoint itself verifies and the chain verifies.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/fork-head-receipt-id.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-fork"
+        ],
+        "trusted": false,
+        "receiptsChecked": 3,
+        "checkpointSeq": 3,
+        "firstErrorIndex": 2,
+        "firstErrorSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-chain-id-mismatch",
+      "kind": "chain-checkpoint",
+      "description": "A validly signed checkpoint that disagrees with the chain is detected (checkpoint-chain-mismatch); the checkpoint itself verifies and the chain verifies.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/chain-mismatch.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-chain-mismatch"
+        ],
+        "trusted": false,
+        "receiptsChecked": 3,
+        "checkpointSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-seq-beyond",
+      "kind": "chain-checkpoint",
+      "description": "A trusted checkpoint at seq 4 cannot be satisfied by a 3-receipt chain (chain-behind-checkpoint with the checkpoint seq).",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/seq-beyond.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-behind-checkpoint"
+        ],
+        "trusted": false,
+        "receiptsChecked": 3,
+        "checkpointSeq": 4,
+        "firstErrorIndex": 3,
+        "firstErrorSeq": 4
+      }
+    },
+    {
+      "id": "chain-checkpoint-missing-pin",
+      "kind": "chain-checkpoint",
+      "description": "Without the checkpoint signer pin the checkpoint step fails closed even though the chain verifies.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": null
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signer-key-missing"
+        ],
+        "trusted": false,
+        "receiptsChecked": 3,
+        "checkpointSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-wrong-signer",
+      "kind": "chain-checkpoint",
+      "description": "The wrong checkpoint signer key fails the checkpoint signature check.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-other-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-signature-invalid"
+        ],
+        "trusted": false,
+        "receiptsChecked": 3,
+        "checkpointSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-expired",
+      "kind": "chain-checkpoint",
+      "description": "A checkpoint freshness policy failure fails the combined result even though the chain verifies.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key",
+        "now": "2026-12-16T10:02:00.001Z",
+        "maxAgeMs": 60000
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "checkpoint-expired"
+        ],
+        "trusted": false,
+        "receiptsChecked": 3,
+        "checkpointSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-malformed-checkpoint",
+      "kind": "chain-checkpoint",
+      "description": "A malformed checkpoint fails the checkpoint step; the chain step still verifies.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/not-a-checkpoint.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-checkpoint",
+          "checkpoint-unsupported-version",
+          "checkpoint-invalid-signature"
+        ],
+        "trusted": false,
+        "receiptsChecked": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-tampered-receipt",
+      "kind": "chain-checkpoint",
+      "description": "A tampered receipt fails the chain step at its index; checkpoint comparison is skipped.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2-tampered.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ],
+        "trusted": false,
+        "receiptsChecked": 1,
+        "checkpointSeq": 3,
+        "firstErrorIndex": 1,
+        "firstErrorSeq": 2
+      }
+    },
+    {
+      "id": "chain-checkpoint-receipt-seq-gap",
+      "kind": "chain-checkpoint",
+      "description": "A seq gap in the receipts fails the chain step (chain-seq-mismatch) at its index.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-seq-gap.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-seq-mismatch"
+        ],
+        "trusted": false,
+        "receiptsChecked": 1,
+        "checkpointSeq": 3,
+        "firstErrorIndex": 1,
+        "firstErrorSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-receipt-bad-prev",
+      "kind": "chain-checkpoint",
+      "description": "A broken prevReceipt link fails the chain step (chain-prev-mismatch) at its index.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-bad-prev.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-prev-mismatch"
+        ],
+        "trusted": false,
+        "receiptsChecked": 1,
+        "checkpointSeq": 3,
+        "firstErrorIndex": 1,
+        "firstErrorSeq": 2
+      }
+    },
+    {
+      "id": "chain-checkpoint-not-a-receipt",
+      "kind": "chain-checkpoint",
+      "description": "A non-receipt entry in the receipts array fails the chain step (invalid-receipt) at its index.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/not-a-receipt.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-receipt"
+        ],
+        "trusted": false,
+        "receiptsChecked": 1,
+        "checkpointSeq": 3,
+        "firstErrorIndex": 1
+      }
+    },
+    {
+      "id": "chain-checkpoint-malformed-receipts-object",
+      "kind": "chain-checkpoint",
+      "description": "A non-array receipts input fails the chain step (invalid-chain at index -1).",
+      "input": {
+        "receipts": {
+          "note": "not an array of receipts"
+        },
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-chain"
+        ],
+        "trusted": false,
+        "receiptsChecked": 0,
+        "checkpointSeq": 3,
+        "firstErrorIndex": -1
+      }
+    },
+    {
+      "id": "chain-checkpoint-empty-receipts",
+      "kind": "chain-checkpoint",
+      "description": "An empty receipt chain cannot contain the checkpointed head (chain-behind-checkpoint).",
+      "input": {
+        "receipts": [],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-behind-checkpoint"
+        ],
+        "trusted": false,
+        "receiptsChecked": 0,
+        "checkpointSeq": 3
+      }
+    },
+    {
+      "id": "chain-checkpoint-wrong-issuer-key",
+      "kind": "chain-checkpoint",
+      "description": "The wrong pinned issuer key fails the chain step at index 0; checkpoint comparison is skipped.",
+      "input": {
+        "receipts": [
+          "cases/chain/receipt-1.json",
+          "cases/chain/receipt-2.json",
+          "cases/chain/receipt-3.json"
+        ],
+        "checkpoint": "cases/checkpoint/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-other-key",
+        "signerKey": "test-checkpoint-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ],
+        "trusted": false,
+        "receiptsChecked": 0,
+        "checkpointSeq": 3,
+        "firstErrorIndex": 0,
+        "firstErrorSeq": 1
+      }
+    }
+  ]
+}

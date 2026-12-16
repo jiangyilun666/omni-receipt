@@ -9,7 +9,7 @@ canonical hash, the suite should be where that disagreement shows up.
 - Manifest: [`manifest.json`](manifest.json) (keys, cases, expectations, schema expectations)
 - Fixtures: [`cases/`](cases) (receipts, approvals, chains, bundles, issue inputs)
 - Keys: [`keys/`](keys)
-- Reference runner: `node src/cli.ts conformance` or `runConformanceVectors()` from `omni-receipt`
+- Reference runner: `node src/cli.ts conformance --suite receipt-v1` (or plain `conformance`, which runs all suites including checkpoint-v1) or `runConformanceVectors()` from `omni-receipt`
 - Structural JSON Schemas for tooling: [`../../schema/`](../../schema)
 
 The suite is **test data, not a certification**. Passing it means an implementation agrees with the
@@ -75,11 +75,13 @@ argument (`canonicalJson`, `fingerprint`, `verifyReceipt`, `verifyApproval`,
 
 Two implementation paths in this repository pass the committed suite: the reference browser-safe
 WebCrypto library and the independent Node/OpenSSL (`node:crypto`) implementation in
-`tools/openssl-verifier.ts` (CLI: `omni-receipt conformance --implementation openssl`). Both are
-same-author work: this is cross-crypto-stack evidence, not a third-party implementation or audit.
-External implementers are invited to run the suite and report their results (see `tools/README.md`
-and `GOVERNANCE.md`). Signed chain checkpoints and the Omni task-export bridge are separate
-artefacts and are **not** part of this 80-case suite.
+`tools/openssl-verifier.ts` (CLI: `omni-receipt conformance --suite receipt-v1 --implementation
+openssl`). Both are same-author work: this is cross-crypto-stack evidence, not a third-party
+implementation or audit. External implementers are invited to run the suite and report their
+results (see `tools/README.md` and `GOVERNANCE.md`). Signed chain checkpoints are a separate
+artefact with their own committed suite in [`../checkpoint-v1/`](../checkpoint-v1) (50 cases);
+key-rotation statements and revocation lists are separate artefacts with unit tests and schemas
+only (no committed vectors in 0.4.0). None of those is part of this 80-case suite.
 
 ## Manifest format
 
@@ -187,9 +189,9 @@ a small test-only subset validator (`tools/schema-validator.ts`), not a full JSO
 Reference implementation (Node ≥ 22.18 / 24, no install):
 
 ```bash
-node src/cli.ts conformance                 # per-case PASS/FAIL + summary + level table
-node src/cli.ts conformance --json          # machine-readable report
-node src/cli.ts conformance --vectors DIR   # another copy of the suite
+node src/cli.ts conformance --suite receipt-v1               # per-case PASS/FAIL + summary + level table
+node src/cli.ts conformance --suite receipt-v1 --json        # machine-readable single-suite report
+node src/cli.ts conformance --vectors DIR                    # another copy of a suite (kind inferred from the manifest)
 node --test test/vectors.test.ts            # committed suite + runner behaviour
 ```
 
@@ -278,7 +280,7 @@ Changes to the format and the vectors are made together (see `GOVERNANCE.md` and
    test-only keys and rewrites signatures, so expect randomized signature bytes and digests that
    cover approval signatures (for example `receipt/valid-with-approval.json`) to change on every
    regeneration; the manifest is rewritten in the same run so they stay consistent.
-5. Run `node --test` and `node src/cli.ts conformance`. Both must pass. Add or adjust reference
+5. Run `node --test` and `node src/cli.ts conformance --suite receipt-v1` (and with `--implementation openssl`). Both must pass. Add or adjust reference
    tests when behaviour changed. The committed suite is also asserted by `test/vectors.test.ts`
    (all cases pass, fixtures exist, flipping any expectation makes the runner fail), and schema
    expectations are checked by `test/schema.test.ts`.

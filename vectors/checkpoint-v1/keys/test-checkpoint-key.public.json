@@ -1,0 +1,14 @@
+{
+  "name": "test-checkpoint-key",
+  "role": "checkpoint-signer",
+  "keyId": "test-checkpoint-key",
+  "keyFingerprint": "1b8a643569062c606e19196e82b5ebf62e1ac1417f96e0c63a44308c254e807d",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed key for omni-receipt checkpoint conformance vectors and local demos. Never use it in production.",
+  "publicKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "i61Ol2jP-wnkn7xVgy0wRuKqnf_uYY9yPLry7i_Q4OI",
+    "y": "o5riH13Cze2N3aEU3qHhofA2X4iEiEqg6qyhkLYx-lo"
+  }
+}

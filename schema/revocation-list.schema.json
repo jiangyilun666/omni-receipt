@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "omni-receipt Revocation List (revocationVersion 1)",
+  "description": "Structural JSON Schema for a signed revocation list / status list (revocationVersion 1) as defined by SPEC.md of omni-receipt 0.4.x. Provided for tooling and editor support. The normative validator is the reference library (createRevocationList / verifyRevocationList / checkRevocation): this schema cannot check canonical JSON, the list digest, the ECDSA signature, revoker key pinning, freshness (issuedAt/nextUpdateAt/maxAgeMs), or whether an entry matches a receipt/approval/key. Additional members are allowed at every level; unknown members other than `signature` are covered by the signature. A revocation list is a separate, optional artefact: it does not change format version 1, does not rewrite receipts, and revocation only works if the verifier obtains a current, authenticated list over a trusted channel and pins the revoker key. `issuer.keyId` is a label, not trust.",
+  "type": "object",
+  "required": ["revocationVersion", "listId", "issuer", "issuedAt", "entries", "signature"],
+  "properties": {
+    "revocationVersion": { "const": 1 },
+    "listId": { "$ref": "#/$defs/nonEmptyString" },
+    "issuer": {
+      "type": "object",
+      "required": ["keyId"],
+      "properties": {
+        "keyId": { "$ref": "#/$defs/nonEmptyString" },
+        "id": { "type": "string" },
+        "name": { "type": "string" }
+      },
+      "additionalProperties": true,
+      "description": "The revoker's key label (and optional organisation/id labels). A label, not a trust anchor: pin the revoker public key."
+    },
+    "issuedAt": { "$ref": "#/$defs/timestamp" },
+    "nextUpdateAt": {
+      "$ref": "#/$defs/timestamp",
+      "description": "Optional freshness bound: the list must not be used at/after this time. Must be after issuedAt."
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["kind", "id", "revokedAt"],
+        "properties": {
+          "kind": { "enum": ["receipt", "approval", "key"] },
+          "id": {
+            "$ref": "#/$defs/nonEmptyString",
+            "description": "Receipt id, approval id (approval.payload.approvalId), or keyId / key fingerprint for kind 'key'."
+          },
+          "digest": {
+            "$ref": "#/$defs/sha256Hex",
+            "description": "Optional digest: receiptBodyDigest(body) for receipts, approvalDigest(payload) for approvals. When present, a match requires it to equal the subject's digest."
+          },
+          "fingerprint": {
+            "$ref": "#/$defs/sha256Hex",
+            "description": "Optional key fingerprint for kind 'key': SHA-256 of canonical {crv,kty,x,y}."
+          },
+          "revokedAt": { "$ref": "#/$defs/timestamp" },
+          "reason": { "type": "string" }
+        },
+        "additionalProperties": true
+      },
+      "description": "Entries are sorted by nothing in particular; (kind, id) pairs must be unique. An empty list is a valid signed statement that nothing is revoked."
+    },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "nonEmptyString": { "type": "string", "minLength": 1 },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase 64-character SHA-256 hex."
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "format": "date-time",
+      "description": "Canonical UTC timestamp: exactly the output of ECMAScript Date#toISOString(). Calendar validity is checked by the normative verifier, not by this pattern."
+    },
+    "signature": {
+      "type": "object",
+      "required": ["alg", "value"],
+      "properties": {
+        "alg": { "const": "ES256" },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$",
+          "description": "Unpadded base64url of exactly 64 bytes (IEEE-P1363 r||s). 86 base64url characters is necessary but not sufficient: decoders must also reject non-canonical trailing bits, and the normative verifier checks the decoded length and the signature itself."
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

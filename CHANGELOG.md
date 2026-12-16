@@ -3,6 +3,148 @@
 All notable changes to `omni-receipt` are recorded here. The format follows the spirit of
 Keep a Changelog; versions are semver. **Format version 1 is frozen** (see `GOVERNANCE.md`).
 
+## [0.4.0] — 2026-12-16
+
+Preview milestone: "lifecycle & anchoring conformance" for the Agent Action Receipts track.
+**Wire compatibility: format version 1 is unchanged from 0.3.0, 0.2.0 and 0.1.0.** Receipts,
+approval attestations, chains, bundles and checkpoint artefacts are unchanged; the committed
+receipt-v1 conformance suite is still 80 cases (suite `1.0.0`, fixtures and expectations
+untouched). Still a proposed open primitive — not an adopted standard, not audited, no third-party
+implementation, no production deployment claimed. Same-author cross-crypto-stack evidence only
+(the reference WebCrypto library + the independent Node/OpenSSL verifier in `tools/`).
+
+### Added
+
+- **Checkpoint-v1 conformance suite** (`vectors/checkpoint-v1/`, suite
+  `omni-receipt-checkpoint-conformance` 1.0.0, format version 1, `checkpointVersion: 1`): 50 cases
+  / 34 fixture files with fixed **test-only** keys (`test-checkpoint-key`,
+  `test-checkpoint-other-key`; receipt-chain fixtures copied byte-for-byte from receipt-v1 and
+  signed by `test-issuer-key`). Cases: valid verification with pinned signer + expected keyId +
+  `maxAgeMs`; extra signed members; different signer label signed by the pinned key (label is not
+  trust); missing pin (fail closed); wrong signer key; keyId mismatch; expired; not-yet-valid; bad
+  `maxAgeMs`/`now`; tampering with every signed field, signature bytes, extra member, envelope alg
+  and encoding; unsupported version; malformed signer/digest/issuedAt/seq/chainId; non-checkpoint
+  input; issuance over full/partial chains and with another test key (deterministic canonical body
+  digest + verification); chain-against-checkpoint happy path, extra receipts after
+  `checkpoint.seq` allowed, truncation (`chain-behind-checkpoint`), fork on digest and on
+  `headReceiptId`, chainId mismatch, checkpoint seq beyond chain, missing/wrong/expired signer
+  policy, malformed checkpoint, tampered/gap/bad-prev/non-receipt entries, non-array and empty
+  receipt inputs, wrong issuer key. Explicit expected `ok`/error-code sets/`trusted`/digests/
+  receiptsChecked/checkpointSeq/first-error placement; `schemaExpectations` for every checkpoint
+  and chain fixture. New `vectors/checkpoint-v1/README.md`; `tools/init-checkpoint-test-keys.ts`,
+  `tools/generate-checkpoint-vectors.ts`.
+- **Checkpoint conformance runner + combined suites:** browser-safe
+  `runCheckpointConformanceVectors(vectors, options?)` (adapter:
+  `canonicalJson`, `fingerprint`, `verifyChainCheckpoint`, `verifyChainAgainstCheckpoint`,
+  `createChainCheckpoint?`), `referenceCheckpointConformanceImplementation`,
+  `runAllConformanceSuites({ 'receipt-v1'?, 'checkpoint-v1'? }, { receiptImplementation?,
+  checkpointImplementation? }?)` returning per-suite results + cumulative totals, and new
+  `ConformanceSuiteResult`/`AllConformanceReport` types. `runConformanceVectors` (receipt-v1) is
+  unchanged. CLI `conformance` gains `--suite receipt-v1|checkpoint-v1|all` (default `all`),
+  per-suite human output and JSON `{ ok, suite: "all", total, passed, failed, cumulative, suites }`;
+  single-suite JSON keeps the suite's own fields at the top level plus `cumulative`/`suites`;
+  `--vectors DIR` still runs one directory (suite inferred from the manifest when `--suite` is
+  omitted; cannot be combined with `--suite all`). `package.json` script
+  `conformance:checkpoint`.
+- **Independent Node/OpenSSL checkpoint implementation** (`tools/openssl-verifier.ts`): its own
+  canonical JSON/SHA-256/ES256, `verifyChainCheckpoint`, `verifyChainAgainstCheckpoint` and
+  `createChainCheckpoint`, exposed as `opensslCheckpointConformanceImplementation`. Both
+  implementation paths pass **80 receipt-v1 + 50 checkpoint-v1 cases**; tests compare both
+  directly case-by-case on every checkpoint/chain-checkpoint vector case as well as the
+  receipt-v1 fixtures. Still same-author cross-crypto-stack evidence, not a third-party
+  implementation or audit.
+- **Signed key-rotation statements** (`rotationVersion: 1`): browser-safe `src/rotation.ts` +
+  exports — `createKeyRotation({ oldKeyId, oldPrivateKeyJwk, newKeyId, newPublicKeyJwk, issuedAt?,
+  notBefore?, reason?, now? })`, `verifyKeyRotation(statement, { expectedOldKeyJwk?,
+  expectedOldKeyId?, expectedOldKeyFingerprint?, now? })`, `resolveRotatedKey({ rootPublicKeyJwk,
+  rootKeyId?, statements, now?, expectedKeyId?, expectedKeyFingerprint?, expectedPublicKeyJwk? })`
+  and alias `verifyKeyRotationChain`, `validateKeyRotation`, `rotationDigest`,
+  `rotationSigningMessage`, `ROTATION_VERSION`, `ROTATION_SIGNATURE_PREFIX`
+  (`omni-receipt-v1:rotation:`). The old key signs an endorsement of the new key; the verifier must
+  pin the old key (JWK or fingerprint) or verification fails closed; chain walking requires old
+  key material, verifies each signature with the current key, enforces keyId matches and rejects
+  branching, duplicates, cycles, gaps, invalid statements and not-yet-effective links. Explicitly
+  documented: rotation proves the old holder endorsed the new key only if the old key was
+  uncompromised; it does NOT revoke the old key, protect against a stolen key, or rewrite existing
+  receipts. New `schema/key-rotation.schema.json`, 11 unit tests, CLI `rotation create` /
+  `verify-rotation` (`rotation verify` alias). **No conformance vectors and no independent
+  implementation for rotation in 0.4.0.**
+- **Signed revocation lists / status** (`revocationVersion: 1`): browser-safe
+  `src/revocation.ts` + exports — `createRevocationList({ issuerKeyId, issuer?, privateKeyJwk,
+  entries, issuedAt?, nextUpdateAt?, listId?, now? })`, `verifyRevocationList(list, {
+  signerPublicKeyJwk?, now?, maxAgeMs?, requireFresh? })`, `checkRevocation(subject, lists)` /
+  `isRevoked(subject, lists)`, `validateRevocationList`, `revocationListDigest`,
+  `revocationSigningMessage`, `REVOCATION_VERSION`, `REVOCATION_SIGNATURE_PREFIX`
+  (`omni-receipt-v1:revocation:`). Entries cover receipts, approvals and keys (optional digest /
+  fingerprint); unique kind+id; pinned revoker key required (fail closed); freshness via
+  `nextUpdateAt`, `maxAgeMs` and `requireFresh` (`revocation-list-expired`,
+  `revocation-list-not-yet-valid`, `revocation-list-stale`). `checkRevocation` only matches
+  entries and does NOT verify signatures/freshness — callers must authenticate lists with
+  `verifyRevocationList` first (documented in code/README/SPEC/SECURITY). No
+  `verifyReceiptWithRevocation` wrapper is provided (compose explicitly). New
+  `schema/revocation-list.schema.json`, 11 unit tests, CLI `revocation create` /
+  `verify-revocation` / `check-revocation` (`check-revocation` only matches against lists that
+  authenticated with the pinned `--revoker-key`(s) and freshness policy; exit 0 = check ran and
+  not revoked, 1 = revoked or a list failed). **No conformance vectors and no independent
+  implementation for revocation in 0.4.0.**
+- **CLI / anchoring integration:** `checkpoint create --receipts <receipts.json> --signer-key
+  <private> [--signer-key-id ID] [--signer-name NAME] [--signer-id ID] [--chain-id ID]
+  [--issued-at ISO] --out <checkpoint.json> [--json]`; `verify-checkpoint <checkpoint.json>
+  --signer-key <public> [--now] [--max-age-ms] [--expected-signer-key-id] [--json]`;
+  `--checkpoint <checkpoint.json> --checkpoint-key <public> [--checkpoint-key-id ID]
+  [--checkpoint-max-age-ms N]` on `verify-chain` and `verify-bundle`, running
+  `verifyChainAgainstCheckpoint` and reporting checkpoint checks/errors/trust. The checkpoint
+  signer is a separate pin (not the receipt issuer key); `verify-chain --checkpoint` needs a full
+  chain from seq 1 (rejects `--start`/`--prev`) and `--require-trusted` requires `--checkpoint`;
+  `verify-bundle --checkpoint` requires exactly one pinned issuer key, at most one approver key, a
+  full chain from seq 1 and a pinned checkpoint key, and combines `ok`/`trusted` as the
+  conjunction of bundle + checkpoint results (details under `checkpoint`); `--require-trusted`
+  then requires both. Exit codes remain 0/1/2. Signing commands never print or embed private key
+  material; private keys are rejected in public-key positions. New end-to-end `spawnSync` tests
+  (`test/cli-lifecycle.test.ts`).
+- **Tests:** 102 → **144** (`node --test`): new `test/checkpoint-vectors.test.ts` (7),
+  `test/rotation.test.ts` (11), `test/revocation.test.ts` (11), `test/cli-lifecycle.test.ts` (8),
+  `test/openssl-verifier.test.ts` +2, plus 3 new schema tests; updated existing conformance/version/schema-list assertions for the new
+  suite, schemas and package version. Existing 102 tests still pass (assertions that pinned the
+  old package version, schema list and single-suite default were updated to the new documented
+  behaviour; no receipt/approval/chain/bundle/checkpoint expectation changed).
+
+### Changed
+
+- Package version `0.4.0`; description/keywords updated. `src/index.ts` additionally exports the
+  rotation, revocation and new conformance APIs; still browser-safe and does not export the CLI.
+- README (0.4 milestone table, rotation/revocation sections, conformance/verifier updates, API
+  tables, CLI table, honest limits, development), SPEC (v0.4 header/status/scope, §12.1/§12.2/
+  §12.3, §16.6, new §19–§22; receipt/approval/chain/bundle/checkpoint semantics unchanged),
+  GOVERNANCE (0.4 status, versioning rows for rotation/revocation/checkpoint suite, additive
+  features, conformance levels/claim rules for checkpoint-v1, self-certification), CONTRIBUTING,
+  ROADMAP (Done in 0.4.0 + honest backlog), SECURITY, CHANGELOG, `vectors/checkpoint-v1/README.md`,
+  `vectors/receipt-v1/README.md` (cross-reference only), `tools/README.md`.
+- Schema count: 4 → 6 (adds `key-rotation.schema.json`, `revocation-list.schema.json`; existing
+  four schemas unchanged). Vector counts: 80 receipt-v1 (unchanged) + 50 checkpoint-v1 (new).
+
+### Fixed
+
+- No wire-format or pre-existing verification/issuance behaviour was changed; no bug fixes to
+  receipt/approval/chain/bundle/checkpoint semantics were needed in this release.
+- Issues found and fixed while authoring the new material (never released): the rotation verifier's
+  `trusted` flag was not set after a successful old-key pin (fixed to require both no errors and a
+  pinned old key); vector expectations for the `maxAgeMs` boundary (age equal to `maxAgeMs` is
+  fresh; expiry starts one millisecond later) and for malformed non-checkpoint inputs (multiple
+  structural codes) were corrected against SPEC §16; a CLI test used the wrong flag name
+  (`--checkpoint-key-id`) and a duplicate `--now` (fixed).
+
+### Known limitations / not done (see `ROADMAP.md`)
+
+- No independent third-party implementation (both implementation paths share an author and cover
+  receipt-v1 + checkpoint-v1 only), no external audit, no transparency log/witness/publication
+  channel/trusted timestamp, no online status/OCSP-like lookup or key discovery, no
+  rotation/revocation conformance vectors or independent rotation/revocation implementation, no
+  general receipt/approval issuing CLI commands, no multi-approver/threshold approvals, no
+  privacy-preserving fingerprints, no real pilots. Rotation/revocation have unit tests + structural
+  schemas only; stale/suppressed revocation lists and stolen old keys remain real risks. Checkpoint
+  distribution and signer-key pinning remain the verifier's responsibility.
+
 ## [0.3.0] — 2026-12-16
 
 Preview milestone: the "evidence" release for the Agent Action Receipts track. **Wire compatibility:

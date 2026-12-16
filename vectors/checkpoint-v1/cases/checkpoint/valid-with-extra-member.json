@@ -1,0 +1,18 @@
+{
+  "checkpointVersion": 1,
+  "chainId": "chain-acme-2026-12",
+  "seq": 3,
+  "headDigest": "c93dfb1babf0254467e225eae44111e530daca3668700320055c439193b0ca6a",
+  "headReceiptId": "chain-receipt-0003",
+  "issuedAt": "2026-12-16T10:01:00.000Z",
+  "signer": {
+    "keyId": "test-checkpoint-key",
+    "id": "checkpoint-service",
+    "name": "Test checkpoint service"
+  },
+  "note": "extra signed member",
+  "signature": {
+    "alg": "ES256",
+    "value": "9UzZ0bNksQDBtI6Ybx6TYHG50sHoHRb4SblXWG7ioiReRCN-l4AxhRSTQ4vju2D14uu5_JTI-jyEtUTHn8iMOA"
+  }
+}

@@ -7,9 +7,9 @@ A receipt binds two signatures around one action: the **issuer** (the agent host
 - **Zero runtime dependencies** · TypeScript source · Apache-2.0
 - **Runs natively on Node ≥ 22.18 / 24** (built-in TypeScript type stripping) — no build step, no bundler, no `node_modules`
 - **WebCrypto only** in the library (`globalThis.crypto.subtle`): no `node:crypto`, no `Buffer` in library modules, so the same modules are meant to run in a web app or an edge worker after TypeScript stripping/bundling (CI runs Node; a portability test enforces the import rules)
-- **102 test cases** via `node --test` · **80 conformance vector cases** in [`vectors/receipt-v1/`](vectors/receipt-v1) · **4 JSON Schemas** in [`schema/`](schema) (receipt, approval, bundle, chain checkpoint)
-- **Format version 1** (wire-compatible with 0.1.0) · package **0.3.0**
-- **Preview (`0.3.x`)**: a proposed open primitive and format, **not an adopted standard** and **not audited**. See [Honest scope & limits](#honest-scope--limits).
+- **144 test cases** via `node --test` · **130 conformance vector cases** in two suites: **80 receipt-v1** ([`vectors/receipt-v1/`](vectors/receipt-v1)) + **50 checkpoint-v1** ([`vectors/checkpoint-v1/`](vectors/checkpoint-v1)) · **6 JSON Schemas** in [`schema/`](schema) (receipt, approval, bundle, chain checkpoint, key rotation, revocation list)
+- **Format version 1** (wire-compatible with 0.1.0) · package **0.4.0**
+- **Preview (`0.4.x`)**: a proposed open primitive and format, **not an adopted standard** and **not audited**. See [Honest scope & limits](#honest-scope--limits).
 
 ## The problem
 
@@ -35,7 +35,7 @@ The parameters themselves are not stored — only `paramsFingerprint = SHA-256(c
 
 A receipt can optionally carry a **chain link** (`chainId`, `seq`, `prevReceipt` = the previous receipt's digest), turning receipts into an append-only, hash-linked ledger in which removal, reordering and edits are detectable.
 
-An open proposed primitive, format v1 (package 0.3) — not a standard, not a product, not a claim of adoption.
+An open proposed primitive, format v1 (package 0.4) — not a standard, not a product, not a claim of adoption.
 
 ### Why this can be a category, not a feature
 
@@ -48,23 +48,27 @@ An open proposed primitive, format v1 (package 0.3) — not a standard, not a pr
 
 Whether this becomes a category depends on adoption, review and tooling this preview does not claim to have. The format and code are small enough to argue about.
 
-## What is in 0.3.0
+## What is in 0.4.0
 
-0.3.0 is the "evidence" milestone. The receipt/approval wire format is still **format version 1** (unchanged since 0.1.0); everything here is additive or a separate artefact. Still a proposed primitive: not an adopted standard, no third-party implementation, no audit.
+0.4.0 is the "lifecycle & anchoring conformance" milestone. The receipt/approval wire format is still **format version 1** (unchanged since 0.1.0); everything here is additive or a separate artefact. Still a proposed primitive: not an adopted standard, no third-party implementation, no audit.
 
 | Area | What you get | Where |
 | --- | --- | --- |
-| Independent verifier (new) | A second format-v1 implementation on Node `node:crypto`/OpenSSL with its own canonical JSON, SHA-256, ECDSA and verification code. Both paths pass all 80 vectors. **Same-author cross-crypto-stack evidence, not a third-party audit** | `tools/openssl-verifier.ts`, [`tools/README.md`](tools/README.md), `conformance --implementation openssl` |
-| Chain checkpoints (new) | Signed statement of a chain's head at a seq: detects truncation/forks when the verifier has the checkpoint via a trusted channel. Separate `checkpointVersion: 1` artefact + schema; not in the 80-case receipt suite | `src/checkpoint.ts`, `schema/chain-checkpoint.schema.json`, [SPEC §16](SPEC.md) |
-| Omni bridge (new) | `from-omni-task` CLI + library: map an `omni.task.v1` export to format-v1 receipts and a bundle, co-signing approvals from exported records. **Omni did not sign at approval time** — see caveats below | `src/omni-task.ts`, "Using Omni task exports" below, [SPEC §17](SPEC.md) |
-| Conformance | 80 committed vector cases with fixed **test-only** keys, explicit pass criteria, level tags and an adapter-pluggable runner | [`vectors/receipt-v1/`](vectors/receipt-v1), `runConformanceVectors`, `omni-receipt conformance` |
-| Schemas | Draft 2020-12 structural schemas for receipt, approval attestation, bundle and chain checkpoint (tooling aids; the library is the normative validator) | [`schema/`](schema) |
+| Checkpoint conformance (new) | A second committed suite for `checkpointVersion: 1` (50 cases, 34 fixtures) covering valid verification, pinned signer, wrong/missing signer, tampered fields/signature/envelope/version, freshness, issuance, chain-against-checkpoint happy path (extra receipts allowed), truncation, forks, chainId mismatch and malformed inputs. **Both implementation paths pass it**; same-author cross-crypto-stack evidence | [`vectors/checkpoint-v1/`](vectors/checkpoint-v1), `runCheckpointConformanceVectors`, `runAllConformanceSuites`, `conformance --suite checkpoint-v1` |
+| Key rotation statements (new) | Signed `rotationVersion: 1` statement where the OLD key endorses the NEW key; pinned-old-key verification and a root-anchored chain walk. Rotation is **not** revocation and does **not** rewrite existing receipts | `src/rotation.ts`, `schema/key-rotation.schema.json`, [SPEC §19](SPEC.md), CLI `rotation create` / `verify-rotation` |
+| Revocation lists (new) | Signed `revocationVersion: 1` status lists for receipts, approvals and keys; pinned-revoker verification with `nextUpdateAt`/`maxAgeMs`/`requireFresh` freshness; entry matching. Only as current/authentic as the list you obtain over a trusted channel | `src/revocation.ts`, `schema/revocation-list.schema.json`, [SPEC §20](SPEC.md), CLI `revocation create` / `verify-revocation` / `check-revocation` |
+| Anchoring CLI (new) | `checkpoint create`, `verify-checkpoint`, and `--checkpoint`/`--checkpoint-key` support on `verify-chain` and `verify-bundle` (separate checkpoint-signer pin; `--require-trusted` requires bundle + checkpoint trust) | `src/cli.ts`, [SPEC §21](SPEC.md) |
+| Independent verifier | Second format-v1 implementation on Node `node:crypto`/OpenSSL with its own canonical JSON, SHA-256, ECDSA and verification code. Both paths pass **80 receipt-v1 + 50 checkpoint-v1** cases. **Same-author cross-crypto-stack evidence, not a third-party audit** | `tools/openssl-verifier.ts`, [`tools/README.md`](tools/README.md) |
+| Chain checkpoints | Signed statement of a chain's head at a seq: detects truncation/forks when the verifier has the checkpoint via a trusted channel. Separate `checkpointVersion: 1` artefact + schema | `src/checkpoint.ts`, `schema/chain-checkpoint.schema.json`, [SPEC §16](SPEC.md) |
+| Omni bridge | `from-omni-task` CLI + library: map an `omni.task.v1` export to format-v1 receipts and a bundle, co-signing approvals from exported records. **Omni did not sign at approval time** — see caveats below | `src/omni-task.ts`, "Using Omni task exports" below, [SPEC §17](SPEC.md) |
+| Conformance | 80 receipt-v1 cases (unchanged) + 50 checkpoint-v1 cases, fixed **test-only** keys, explicit pass criteria and an adapter-pluggable runner + combined multi-suite runner | [`vectors/receipt-v1/`](vectors/receipt-v1), [`vectors/checkpoint-v1/`](vectors/checkpoint-v1), `runConformanceVectors`, `runCheckpointConformanceVectors`, `runAllConformanceSuites`, `omni-receipt conformance` |
+| Schemas | Draft 2020-12 structural schemas for receipt, approval attestation, bundle, chain checkpoint, key rotation statement and revocation list (6; tooling aids; the library is the normative validator) | [`schema/`](schema) |
 | Bundles | `createReceiptBundle` / `verifyReceiptBundle`: receipts + embedded keys in one file, with **explicit trust semantics** (embedded keys are not trusted; pins are required) | `src/bundle.ts`, [SPEC §10](SPEC.md) |
-| CLI | `keygen`, `verify`, `verify-chain`, `verify-bundle`, `inspect`, `digest`, `conformance`, `from-omni-task` | `src/cli.ts` |
+| CLI | `keygen`, `verify`, `verify-chain` (+`--checkpoint`), `verify-bundle` (+`--checkpoint`), `inspect`, `digest`, `conformance` (`--suite`), `from-omni-task`, `checkpoint create`, `verify-checkpoint`, `rotation create`, `verify-rotation`, `revocation create`, `verify-revocation`, `check-revocation` | `src/cli.ts`, [SPEC §21](SPEC.md) |
 | Verifier policy | Replay guard (receipt + approval ids, pluggable store) and freshness helper — policy, not signature properties | `src/replay.ts`, [SPEC §11](SPEC.md) |
-| Governance | Format/suite/package versioning, additive-change rules, L1–L5 conformance levels, self-certification rule, required artifacts per change, honest roadmap | [`GOVERNANCE.md`](GOVERNANCE.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`ROADMAP.md`](ROADMAP.md), [`CHANGELOG.md`](CHANGELOG.md) |
+| Governance | Format/suite/package versioning, additive-change rules, L1–L5 conformance levels, suite/versioning rules for checkpoint-v1 and rotation/revocation artefacts, self-certification rule, honest roadmap | [`GOVERNANCE.md`](GOVERNANCE.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`ROADMAP.md`](ROADMAP.md), [`CHANGELOG.md`](CHANGELOG.md) |
 
-Rows without "(new)" are the 0.2.0 framework, unchanged in 0.3.0. Test counts: 102 tests (`node --test`), 80 receipt-v1 conformance cases.
+Rows without "(new)" are carried forward from 0.2.0/0.3.0. Test counts: 144 tests (`node --test`); conformance: 80 receipt-v1 + 50 checkpoint-v1 cases (130 total), both implementation paths green.
 
 ## Quick start
 
@@ -228,22 +232,118 @@ checked.ok; // chain verifies + checkpoint signature verifies + chainId matches 
 - `verifyChainAgainstCheckpoint` allows extra receipts after `checkpoint.seq` while the prefix matches. It reports `chain-behind-checkpoint` (chain shorter than the trusted checkpoint: truncation), `checkpoint-fork` (digest or `headReceiptId` at `checkpoint.seq` differs) and `checkpoint-chain-mismatch` (different `chainId`), plus the normal receipt/chain errors.
 - **Threat model:** a *trusted* checkpoint (signer key pinned, obtained via a trusted channel) detects truncation before `seq` and rewritten/forked history at `seq`. It is **not** a transparency log, witness, trusted timestamp or publication guarantee: a signer who holds the key can sign a checkpoint over a fork, an old checkpoint simply anchors less history, a checkpoint ahead of the chain cannot be satisfied (`chain-behind-checkpoint`), and a verifier without the checkpoint learns nothing. Pinning the checkpoint signer key and delivering the checkpoint out of band are the verifier's job; `signer.keyId` is a label. Unlike bundles, a checkpoint embeds no key, so verification fails closed without `signerPublicKeyJwk` (`checkpoint-signer-key-missing`).
 
-### Conformance vectors and schemas (new in 0.2)
+### Key rotation statements (new in 0.4)
 
-The committed suite lives in [`vectors/receipt-v1/`](vectors/receipt-v1) (`omni-receipt-conformance`, suite `1.0.0`, format v1): 80 cases / 42 fixture files with fixed **test-only** keys (never use in production) covering canonical JSON/hashes, receipts, approvals, chains, bundles and issuance.
-
-```bash
-node src/cli.ts conformance               # per-case PASS/FAIL, summary by kind, cumulative L1–L5
-node src/cli.ts conformance --json        # machine-readable report
-node src/cli.ts conformance --vectors DIR # run another copy of the suite
-```
-
-The CLI exits 0 only when every case passes, 1 on any mismatch, 2 when the suite cannot be loaded or its manifest is malformed. The browser-safe runner is also exported:
+A key-rotation statement is a separate signed artefact (`rotationVersion: 1`, `schema/key-rotation.schema.json`, [SPEC §19](SPEC.md)) in which the **old key endorses the new key**. Receipts, approvals, chains, bundles and checkpoints are unchanged.
 
 ```ts
-import { runConformanceVectors, referenceConformanceImplementation } from 'omni-receipt';
+import {
+  createKeyRotation, verifyKeyRotation, resolveRotatedKey,
+} from 'omni-receipt';
 
-const report = await runConformanceVectors({ manifest, files }); // reference implementation
+const statement = await createKeyRotation({
+  oldKeyId: 'issuer-2026', oldPrivateKeyJwk: oldKey.privateKeyJwk,
+  newKeyId: 'issuer-2027', newPublicKeyJwk: newKey.publicKeyJwk,
+  issuedAt: new Date('2026-12-16T10:00:00.000Z'), reason: 'annual rotation',
+});
+
+// Standalone: the verifier pins the OLD key (JWK, or fingerprint, plus optional label).
+const checked = await verifyKeyRotation(statement, {
+  expectedOldKeyJwk: oldKey.publicKeyJwk,   // required for trust unless expectedOldKeyFingerprint is given
+  expectedOldKeyId: 'issuer-2026',          // label check only
+  now: new Date('2026-12-16T10:06:00.000Z'),
+});
+checked.ok; // true
+
+// Chain: start from the pinned root key and follow old -> new endorsements.
+const resolved = await resolveRotatedKey({
+  rootPublicKeyJwk: rootKey.publicKeyJwk, rootKeyId: 'issuer-root',
+  statements: [olderStatement, statement], now: new Date(),
+  // optional expectedKeyId / expectedKeyFingerprint / expectedPublicKeyJwk make a missing link detectable
+});
+resolved.currentKey; // { keyId, publicKeyJwk, fingerprint }
+resolved.chain;      // statements followed, in order
+resolved.errors;     // rotation-branching / -duplicate / -cycle / -gap / -signature-invalid / -not-yet-effective / ...
+```
+
+- Signed message: `omni-receipt-v1:rotation:` + `rotationDigest(body)` where the body is the statement without `signature`; ES256, same rules as receipts.
+- `createKeyRotation` validates P-256 keys (old private JWK, new public JWK without `d`), non-empty and different keyIds, a different new key, and `notBefore >= issuedAt`; it never revokes the old key or rewrites a receipt. `verifyKeyRotation` never throws; without a pinned old key it fails closed (`rotation-old-key-missing`). `resolveRotatedKey` / `verifyKeyRotationChain` (alias) never throw and reject branching, duplicates, cycles, not-yet-effective links and unlinkable statements.
+- **What it proves — and what it does not.** A valid statement says the holder of the old private key signed an endorsement of the new public key, at the signed time. That is meaningful **only if the old key was uncompromised** when it signed; a stolen old key can endorse an attacker's key. A rotation is **not revocation**, not proof the new key is uncompromised, not a rewrite of existing receipts (they keep referencing the keyId they were signed with), and not a statement that the old key stopped signing. Combine with a signed revocation list and verify each receipt/chain against the keys you accept. Existing receipts are not rewritten and remain verifiable with the old key; a verifier that wants to accept the new key resolves the chain from its pinned root and then verifies against the resolved key.
+
+### Signed revocation lists / status (new in 0.4)
+
+A revocation list is a separate signed artefact (`revocationVersion: 1`, `schema/revocation-list.schema.json`, [SPEC §20](SPEC.md)): a revoker's signed statement that certain receipts, approvals or keys are revoked.
+
+```ts
+import {
+  createRevocationList, verifyRevocationList, checkRevocation, isRevoked,
+} from 'omni-receipt';
+
+const list = await createRevocationList({
+  issuerKeyId: 'status-authority-key', issuer: { id: 'acme-status', name: 'Acme status' },
+  privateKeyJwk: revoker.privateKeyJwk, listId: 'revocation-2026-12-16',
+  issuedAt: new Date('2026-12-16T10:03:00.000Z'), nextUpdateAt: new Date('2026-12-16T11:03:00.000Z'),
+  entries: [
+    { kind: 'receipt', id: 'rcpt-123', revokedAt: new Date('2026-12-16T10:02:00.000Z'), reason: 'issued in error' },
+    { kind: 'approval', id: 'appr-9', revokedAt: new Date('2026-12-16T10:02:00.000Z') },
+    { kind: 'key', id: 'issuer-2026', fingerprint: issuerKeyFingerprint, revokedAt: new Date('2026-12-16T10:02:00.000Z') },
+  ],
+});
+
+// 1. Authenticate the list with the pinned revoker key and a freshness policy.
+const verified = await verifyRevocationList(list, {
+  signerPublicKeyJwk: revoker.publicKeyJwk, // required; issuer.keyId is only a label
+  now: new Date('2026-12-16T10:04:00.000Z'),
+  maxAgeMs: 10 * 60 * 1000,                 // optional
+  requireFresh: true,                       // reject a list with no nextUpdateAt/maxAgeMs bound
+});
+verified.ok;      // signature + structure + freshness
+verified.trusted; // ok AND pinned revoker key
+
+// 2. Only query lists you authenticated (checkRevocation does NOT verify signatures/freshness).
+const status = checkRevocation({ receipt }, [list]);
+status.revoked; // true/false
+status.matches; // [{ listId, kind, id, digestMatch?, revokedAt?, reason? }]
+isRevoked({ approval }, [list]); // boolean wrapper
+```
+
+- Signed message: `omni-receipt-v1:revocation:` + `revocationListDigest(body)`; ES256. `verifyRevocationList` never throws; a pinned revoker key is required (fail closed, `revocation-signer-key-missing`). Freshness codes: `revocation-list-expired` (`now >= nextUpdateAt` or `now - issuedAt > maxAgeMs`), `revocation-list-not-yet-valid`, `revocation-list-stale` (`requireFresh` with neither bound).
+- Entry matching: `kind: 'receipt'` matches `receipt.body.id` (an optional `digest` must equal `receiptBodyDigest(body)`); `kind: 'approval'` matches `approval.payload.approvalId` (optional `digest` = `approvalDigest(payload)`); `kind: 'key'` matches an issuer/approver keyId or fingerprint the caller supplies (`issuerKeyId`, `approverKeyId`, `issuerKeyFingerprint`, `approverKeyFingerprint`, or those derived from the receipt/approval). A receipt subject also matches its embedded approval's entry/key.
+- **Threat model — read this.** Revocation only works if the verifier obtains a **current, authenticated** list over a channel it trusts and pins the revoker key. Lists may be signed by the issuer key or a separate status-authority key; `issuer.keyId`/`issuer.name` are labels. There is **no push, online OCSP-like lookup, gossip, transparency log, key discovery or freshness oracle**, and stale or suppressed lists are a real risk — enforce `nextUpdateAt` and/or `maxAgeMs` (and `requireFresh`) and fetch lists over a trusted channel. `checkRevocation` does **not** authenticate lists: call `verifyRevocationList` first. Revocation is not retroactive proof of safety; non-revocation is not proof that something was safe or a key was uncompromised; entries with a `revokedAt` after signing do not by themselves invalidate that signature; existing receipts/approvals are not rewritten. Combine with rotation and normal receipt verification.
+
+### Conformance vectors and schemas (new in 0.2)
+
+Two committed suites live under [`vectors/`](vectors), both with fixed **test-only** keys (never use in production):
+
+- [`vectors/receipt-v1/`](vectors/receipt-v1) (`omni-receipt-conformance`, suite `1.0.0`, format v1): **80 cases / 42 fixture files** covering canonical JSON/hashes, receipts, approvals, chains, bundles and issuance. Unchanged in 0.4.0.
+- [`vectors/checkpoint-v1/`](vectors/checkpoint-v1) (`omni-receipt-checkpoint-conformance`, suite `1.0.0`, `checkpointVersion: 1`): **50 cases / 34 fixture files** covering checkpoint verification (pinned signer, tampered fields/signature/envelope/version, wrong/missing signer, freshness), checkpoint issuance, and chain-against-checkpoint verification (happy path with extra receipts allowed, truncation, forks, chainId mismatch, malformed inputs).
+
+```bash
+node src/cli.ts conformance                       # default: all suites, per-case PASS/FAIL + per-suite + cumulative totals
+node src/cli.ts conformance --json                # machine-readable: { ok, suite: "all", total, passed, failed, cumulative, suites: [...] }
+node src/cli.ts conformance --suite receipt-v1    # only the 80-case format-v1 suite (top level is that suite's own report)
+node src/cli.ts conformance --suite checkpoint-v1 # only the 50-case checkpoint suite
+node src/cli.ts conformance --suite all --implementation openssl
+node src/cli.ts conformance --vectors DIR         # one custom suite; kind inferred from the manifest name unless --suite is given
+```
+
+The CLI exits 0 only when every case in every selected suite passes, 1 on any mismatch, 2 when a suite cannot be loaded or its manifest is malformed, or for an unknown suite/implementation name. The browser-safe runners are also exported:
+
+```ts
+import {
+  runConformanceVectors, referenceConformanceImplementation,
+  runCheckpointConformanceVectors, runAllConformanceSuites,
+} from 'omni-receipt';
+
+const report = await runConformanceVectors({ manifest, files }); // 80 receipt-v1 cases
+const checkpointReport = await runCheckpointConformanceVectors({ manifest, files }); // 50 checkpoint-v1 cases
+const all = await runAllConformanceSuites(
+  { 'receipt-v1': receiptVectors, 'checkpoint-v1': checkpointVectors },
+  { receiptImplementation: myReceiptImpl, checkpointImplementation: myCheckpointImpl },
+);
+all.ok; all.total; all.passed; all.failed; all.cumulative; all.suites; // per-suite reports
+report.ok; // true iff every case matches its expectation
+
 const other = await runConformanceVectors({ manifest, files }, {
   implementation: {
     ...referenceConformanceImplementation,
@@ -251,10 +351,9 @@ const other = await runConformanceVectors({ manifest, files }, {
     // canonicalJson, fingerprint, verifyApproval, verifyReceiptChain, verifyReceiptBundle, issueReceipt?, issueApprovalAttestation?
   },
 });
-report.ok; // true iff every case matches its expectation
 ```
 
-**Claim rule:** an implementation may say "passes Omni Receipt v1 test vectors" only if it runs the committed suite as committed, with the documented pass criteria (see the [vectors README](vectors/receipt-v1/README.md)), and every case passes; a level claim requires all cases tagged with that level and every lower level (levels are cumulative). Suggested wording: *"passes the omni-receipt v1 test vectors (suite 1.0.0), levels L1–L4"*. The suite covers:
+**Claim rule:** an implementation may say "passes Omni Receipt v1 test vectors" only if it runs the committed receipt-v1 suite as committed, with the documented pass criteria (see the [vectors README](vectors/receipt-v1/README.md)), and every case passes; a level claim requires all cases tagged with that level and every lower level (levels are cumulative). Suggested wording: *"passes the omni-receipt v1 test vectors (suite 1.0.0), levels L1–L4"*. Separately, "passes Omni Receipt checkpoint-v1 test vectors" requires all 50 committed checkpoint-v1 cases (suite `omni-receipt-checkpoint-conformance` 1.0.0) under its own pass criteria ([checkpoint vectors README](vectors/checkpoint-v1/README.md)); passing receipt-v1 does **not** cover checkpoints. The receipt-v1 suite covers:
 
 | Level | Covers |
 | --- | --- |
@@ -264,23 +363,24 @@ report.ok; // true iff every case matches its expectation
 | L4 | + portable bundles, embedded-key lookup, bundled chains, **honest trust/pin semantics** |
 | L5 | + issuing approvals/receipts from fixed fields with the test-only keys (digest equality + verification) |
 
-Passing the suite is an interoperability self-check, not certification, audit, or evidence of security. There is no central certification authority. [`GOVERNANCE.md`](GOVERNANCE.md) defines the versioning policy, change process (spec + vectors + tests + schemas + changelog together) and self-certification steps.
+Passing either suite is an interoperability self-check, not certification, audit, or evidence of security. There is no central certification authority. [`GOVERNANCE.md`](GOVERNANCE.md) defines the versioning policy, change process (spec + vectors + tests + schemas + changelog together) and self-certification steps.
 
-**Schemas** (`schema/receipt.schema.json`, `schema/approval-attestation.schema.json`, `schema/receipt-bundle.schema.json`) are draft 2020-12 structural descriptions for editors/linters/tooling. They allow extra members (SPEC §2), encode required fields/enums/patterns and reject private `d` in bundle keys — but they do **not** check canonical JSON, digests, signatures, binding, windows or trust. **The normative validator is the reference library**, not the schema. The test suite checks the schemas against the fixtures with a small test-only subset validator; that is not a claim of full JSON Schema conformance.
+**Schemas** (`schema/receipt.schema.json`, `schema/approval-attestation.schema.json`, `schema/receipt-bundle.schema.json`, `schema/chain-checkpoint.schema.json`, `schema/key-rotation.schema.json`, `schema/revocation-list.schema.json`) are 6 draft 2020-12 structural descriptions for editors/linters/tooling. They allow extra members (SPEC §2), encode required fields/enums/patterns and reject private `d` in public-key positions — but they do **not** check canonical JSON, digests, signatures, binding, windows, freshness, validity or trust. **The normative validator is the reference library**, not the schema. Tests check the schemas against both suites' fixtures and spot rules with a small test-only subset validator; that is not a claim of full JSON Schema conformance.
 
 ### Independent Node/OpenSSL verifier (new in 0.3)
 
-A second implementation of format v1 lives in [`tools/openssl-verifier.ts`](tools/openssl-verifier.ts) (Node-only, outside the browser-safe library). It shares **no runtime code** with the reference: canonical JSON, SHA-256 (`node:crypto` `createHash`), ECDSA P-256 verification/signing (`createPublicKey`/`verify`/`sign`, IEEE-P1363) and the receipt/approval/chain/bundle/issuance algorithms are re-implemented from SPEC, exposed as an adapter for the conformance runner.
+A second implementation lives in [`tools/openssl-verifier.ts`](tools/openssl-verifier.ts) (Node-only, outside the browser-safe library). It shares **no runtime code** with the reference: canonical JSON, SHA-256 (`node:crypto` `createHash`), ECDSA P-256 verification/signing (`createPublicKey`/`verify`/`sign`, IEEE-P1363), the receipt/approval/chain/bundle/issuance algorithms **and** the checkpoint (verify, chain-against-checkpoint, issuance) algorithms are re-implemented from SPEC, exposed as adapters for the conformance runners.
 
 ```bash
-node src/cli.ts conformance --implementation reference   # default: browser-safe WebCrypto library
-node src/cli.ts conformance --implementation openssl     # independent Node/OpenSSL implementation
-node --test test/openssl-verifier.test.ts                # all 80 vectors through both + direct cross-checks
+node src/cli.ts conformance --implementation reference       # default: browser-safe WebCrypto library, all suites
+node src/cli.ts conformance --implementation openssl         # independent Node/OpenSSL implementation, all suites
+node src/cli.ts conformance --suite checkpoint-v1 --implementation openssl
+node --test test/openssl-verifier.test.ts                    # 80 receipt-v1 + 50 checkpoint-v1 through both + direct cross-checks
 ```
 
-Both paths pass all **80** cases (L1–L5). The test also compares the two implementations directly on every receipt, approval, chain and bundle fixture (ok flag, error-code set, digest, checked count, first-error placement, trust verdict).
+Both paths pass all **80 receipt-v1** cases (L1–L5) and all **50 checkpoint-v1** cases. Tests also compare the two implementations directly on every receipt, approval, chain of receipts, bundle, checkpoint and chain-checkpoint vector case (ok flag, error-code set, digest, checked/receiptsChecked counts, checkpointSeq, first-error placement, trust verdict). The independent path covers **receipt-v1 and checkpoint-v1 only**; key rotation statements and revocation lists are not cross-checked by it (reference library + unit tests only).
 
-**What this is:** same-author, cross-crypto-stack, cross-code-path evidence that the spec and vectors are implementable with a second stack. **What it is not:** an independent third-party implementation, a clean-room implementation written from the spec alone, an audit, or a security review. A shared misreading of the spec in both implementations would not be caught. External implementers are invited to run the committed suite through the adapter contract (see [`tools/README.md`](tools/README.md), [`GOVERNANCE.md`](GOVERNANCE.md)); listing is informational, not an endorsement.
+**What this is:** same-author, cross-crypto-stack, cross-code-path evidence that the spec and vectors are implementable with a second stack. **What it is not:** an independent third-party implementation, a clean-room implementation written from the spec alone, an audit, or a security review. A shared misreading of the spec in both implementations would not be caught. External implementers are invited to run the committed suites through the adapter contracts (see [`tools/README.md`](tools/README.md), [`GOVERNANCE.md`](GOVERNANCE.md)); listing is informational, not an endorsement.
 
 ### Reference CLI
 
@@ -290,16 +390,23 @@ Both paths pass all **80** cases (L1–L5). The test also compares the two imple
 | --- | --- |
 | `keygen` | `omni-receipt keygen [--out-dir DIR] [--role issuer\|approver\|both] [--force] [--json]` — generates P-256 pairs and writes `<role>.public.json` / `<role>.private.json` into DIR (default `./omni-receipt-keys`). Refuses to overwrite existing key files without `--force`. Prints **paths only**, never key material. Private files are written with mode 0600 where the platform supports it. |
 | `verify` | `omni-receipt verify <receipt.json> --issuer <public-key.json> [--approver <public-key.json>] [--params <params.json>] [--now <iso-time>] [--require-approval] [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--json]` — verifies one receipt. `--params` checks the canonical fingerprint of that JSON file. |
-| `verify-chain` | `omni-receipt verify-chain <receipts.json> --issuer-key <public-key.json> [--approver-key <public-key.json>] [--now <iso-time>] [--start N] [--prev <64-hex digest>] [--require-approval] [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--json]` — `receipts.json` is an ordered array or `{ "receipts": [...] }`. A slice starting after seq 1 needs `--start N --prev <digest of seq N-1>`. |
-| `verify-bundle` | `omni-receipt verify-bundle <bundle.json> [--issuer-key <public-key.json>]... [--approver-key <public-key.json>]... [--now <iso-time>] [--require-approval] [--require-trusted] [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--chain-start N] [--chain-prev <digest>] [--json]` — verifies against embedded keys and reports trust against the pinned keys you pass. Repeatable `--issuer-key` / `--approver-key` flags pin keys. **Without pins** it prints an explicit warning to stderr and reports `trusted: false`. `--require-trusted` exits 1 unless trusted. |
+| `verify-chain` | `omni-receipt verify-chain <receipts.json> --issuer-key <public-key.json> [--approver-key <public-key.json>] [--now <iso-time>] [--start N] [--prev <64-hex digest>] [--require-approval] [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--checkpoint <checkpoint.json> --checkpoint-key <public-key.json> [--checkpoint-key-id ID] [--checkpoint-max-age-ms N]] [--require-trusted] [--json]` — `receipts.json` is an ordered array or `{ "receipts": [...] }`. A slice starting after seq 1 needs `--start N --prev <digest of seq N-1>`. With `--checkpoint`, runs `verifyChainAgainstCheckpoint` on the full chain from seq 1 (cannot be combined with `--start`/`--prev`); the checkpoint signer is pinned separately with `--checkpoint-key` (never the receipt issuer key); `--require-trusted` exits 1 unless the combined result is trusted. |
+| `verify-bundle` | `omni-receipt verify-bundle <bundle.json> [--issuer-key <public-key.json>]... [--approver-key <public-key.json>]... [--now <iso-time>] [--require-approval] [--require-trusted] [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--chain-start N] [--chain-prev <digest>] [--checkpoint <checkpoint.json> --checkpoint-key <public-key.json> [--checkpoint-key-id ID] [--checkpoint-max-age-ms N]] [--json]` — verifies against embedded keys and reports trust against the pinned keys you pass. Repeatable `--issuer-key` / `--approver-key` flags pin keys. **Without pins** it prints an explicit warning to stderr and reports `trusted: false`. `--require-trusted` exits 1 unless trusted. With `--checkpoint`, also runs `verifyChainAgainstCheckpoint` over the bundled receipts: requires exactly one pinned `--issuer-key` (at most one `--approver-key`), a full chain from seq 1, and a separate pinned `--checkpoint-key`; `ok`/`trusted` become the conjunction and the checkpoint result is under `checkpoint` (`trust` continues to describe the bundle step only); `--require-trusted` then requires both the bundle and the checkpoint to be trusted. |
 | `inspect` | `omni-receipt inspect <receipt.json> [--json]` — prints fields and canonical digest **without verifying**; JSON output includes `"verified": false` and a note. |
 | `digest` | `omni-receipt digest <receipt.json>` — prints the canonical body digest (accepts a receipt or a bare body). |
-| `conformance` | `omni-receipt conformance [--vectors DIR] [--implementation reference\|openssl] [--json]` — runs the vector suite with the reference WebCrypto library (default) or the independent Node/OpenSSL verifier. |
+| `conformance` | `omni-receipt conformance [--suite receipt-v1\|checkpoint-v1\|all] [--vectors DIR] [--implementation reference\|openssl] [--json]` — default `--suite all` (receipt-v1 + checkpoint-v1) with the reference WebCrypto library; `--implementation openssl` uses the independent Node/OpenSSL verifier for both suites. `--vectors DIR` runs a single suite directory (kind inferred from the manifest unless `--suite` is given). |
 | `from-omni-task` | `omni-receipt from-omni-task <export.json> --issuer-key <private.jwk.json> [--issuer-key-id ID] [--issuer-name NAME] [--approver-key <private.jwk.json>] [--approver-key-id ID] [--approver-name NAME] [--approver-id ID] --out <bundle.json> [--now <iso-time>] [--json]` — bridges an `omni.task.v1` export to a bundle (see the next section for mapping and caveats). Private key files are read locally and never printed. |
+| `checkpoint create` | `omni-receipt checkpoint create --receipts <receipts.json> --signer-key <private.jwk.json> [--signer-key-id ID] [--signer-name NAME] [--signer-id ID] [--chain-id ID] [--issued-at <iso-time>] --out <checkpoint.json> [--json]` — signs a checkpoint over a contiguous chain starting at seq 1 (array or `{ "receipts": [...] }`). Does **not** verify receipt signatures; run `verify-chain --checkpoint` afterwards. The signer key may differ from the receipt issuer. Exit 1 if the receipts are not a checkpointable chain, 2 for usage/I/O/key-file errors. |
+| `verify-checkpoint` | `omni-receipt verify-checkpoint <checkpoint.json> --signer-key <public-key.json> [--now <iso-time>] [--max-age-ms N] [--expected-signer-key-id ID] [--json]` — verifies structure, pinned ES256 signature and optional freshness policy. |
+| `rotation create` | `omni-receipt rotation create --old-key <private.jwk.json> --new-key <public-key.json> [--old-key-id ID] [--new-key-id ID] [--issued-at <iso-time>] [--not-before <iso-time>] [--reason TEXT] --out <statement.json> [--json]` — the OLD key signs an endorsement of the NEW key. Key ids default to the key file's keyId or fingerprint. Signs only: does not revoke the old key. |
+| `verify-rotation` | `omni-receipt verify-rotation <statement.json> (--old-key <public-key.json> \| --old-key-fingerprint <64-hex>) [--old-key-id ID] [--now <iso-time>] [--json]` — verifies a rotation statement against the pinned OLD key or its fingerprint (`rotation verify` is an alias). |
+| `revocation create` | `omni-receipt revocation create --entries <entries.json> --signer-key <private.jwk.json> [--signer-key-id ID] [--signer-id ID] [--signer-name NAME] [--list-id ID] [--issued-at <iso-time>] [--next-update-at <iso-time>] --out <list.json> [--json]` — entries file is an array (or `{ "entries": [...] }`) of `{ kind: 'receipt'\|'approval'\|'key', id, digest?, fingerprint?, revokedAt?, reason? }`; `revokedAt` defaults to `issuedAt`, `listId` to a random id. |
+| `verify-revocation` | `omni-receipt verify-revocation <list.json> --revoker-key <public-key.json> [--now <iso-time>] [--max-age-ms N] [--require-fresh] [--json]` — verifies the pinned revoker signature and applies the freshness policy; without a freshness bound `--require-fresh` fails (`revocation-list-stale`). |
+| `check-revocation` | `omni-receipt check-revocation (--receipt <receipt.json> \| --bundle <bundle.json> \| --approval <approval.json>) --list <list.json>... --revoker-key <public-key.json>... [--issuer-key-id ID] [--approver-key-id ID] [--issuer-key-fingerprint HEX] [--approver-key-fingerprint HEX] [--now <iso-time>] [--max-age-ms N] [--require-fresh] [--json]` — authenticates every list against the pinned revoker key(s) and freshness policy, **does not match with lists that fail**, then checks the subject against the verified lists. Exit 0 = check ran and the subject is NOT revoked; 1 = revoked, or a list failed authentication/freshness; 2 = usage/I/O error. |
 
-`--issuer` / `--approver` are accepted aliases for `--issuer-key` / `--approver-key`. A public key argument may be a raw JWK, a `keygen` wrapper (`{ "publicKeyJwk": ... }`) or a wrapped key file with `keyId`/`keyFingerprint`. Private key files, files containing `d`, and unparseable files are rejected (exit 2) and never echoed.
+`--issuer` / `--approver` are accepted aliases for `--issuer-key` / `--approver-key`. A public key argument may be a raw JWK, a `keygen` wrapper (`{ "publicKeyJwk": ... }`) or a wrapped key file with `keyId`/`keyFingerprint`. Private key files, files containing `d`, and unparseable files are rejected (exit 2) and never echoed. Signing commands (`from-omni-task`, `checkpoint create`, `rotation create`, `revocation create`) read private key files from disk, use them locally and never print or embed key material. They are convenience tools, not a hardened signing service or HSM.
 
-**Exit codes:** `0` success / verified · `1` verification failed, `--require-trusted` not satisfied, or inspect/digest could not evaluate the input · `2` usage error, I/O error, malformed input file, or unexpected internal error.
+**Exit codes:** `0` success / verified / check ran and the subject is not revoked · `1` verification failed, `--require-trusted` not satisfied, create/issuance input semantically invalid, the subject is revoked, or inspect/digest could not evaluate the input · `2` usage error, I/O error, malformed input file, or unexpected internal error.
 
 A typical offline check:
 
@@ -311,7 +418,7 @@ omni-receipt verify-bundle bundle.json --issuer-key keys/issuer.public.json \
   --approver-key keys/approver.public.json --require-approval --require-trusted
 ```
 
-The CLI has no general issuing commands for arbitrary actions; issuing uses the library with your own key storage. The only signing command is the bulk-import adapter `from-omni-task` (next section), which signs what it maps from an export. See [SPEC §12.3](SPEC.md) for the same reference in the specification.
+The CLI has no general commands for issuing arbitrary receipts or approvals; issuing uses the library with your own key storage. Its signing commands are the bulk-import adapter `from-omni-task` (next section), `checkpoint create`, `rotation create` and `revocation create`; each reads a private key file you name, signs the artefact, and never prints key material. See [SPEC §12.3](SPEC.md) and [§21](SPEC.md) for the same reference in the specification.
 
 ## Using Omni task exports (new in 0.3)
 
@@ -500,6 +607,34 @@ The result's `checks` object: `structure`, `digest` (digest computed), `signatur
 
 Checkpoint codes: `invalid-checkpoint`, `checkpoint-unsupported-version`, `checkpoint-invalid-signature`, `checkpoint-invalid-options`, `checkpoint-signer-key-missing`, `checkpoint-signer-key-invalid`, `checkpoint-signer-key-id-mismatch`, `checkpoint-signature-invalid`, `checkpoint-not-yet-valid`, `checkpoint-expired`, `checkpoint-chain-mismatch`, `chain-behind-checkpoint`, `checkpoint-fork` (plus the §6.3 chain codes from the receipt-chain step). `maxAgeMs` is verifier policy (`issuedAt <= now <= issuedAt + maxAgeMs`); without it no age limit is applied. Extra members on the checkpoint (except `signature`) are covered by the signature. No transparency log or trusted timestamp is implied.
 
+### Key rotation statements (new in 0.4)
+
+| Export | What it does |
+| --- | --- |
+| `createKeyRotation({ oldKeyId, oldPrivateKeyJwk, newKeyId, newPublicKeyJwk, issuedAt?, notBefore?, reason?, now? })` | Validate keys/ids and sign a `rotationVersion: 1` statement with the OLD private key endorsing the NEW public key; throws `TypeError`/`RangeError` on invalid input; never revokes the old key |
+| `verifyKeyRotation(statement, { expectedOldKeyJwk?, expectedOldKeyId?, expectedOldKeyFingerprint?, now? })` | Never throws; returns `{ ok, trusted, digest?, oldKeyFingerprint?, newKeyFingerprint?, checks: { structure, oldKey, signature, effective }, errors }`. Requires a pinned old key (JWK or fingerprint); `expectedOldKeyId` is only a label check |
+| `resolveRotatedKey({ rootPublicKeyJwk, rootKeyId?, statements, now?, expectedKeyId?, expectedKeyFingerprint?, expectedPublicKeyJwk? })` | Never throws; walk signed statements from the pinned root key (matching old-key fingerprints, verifying each signature with the current key, requiring old keyId match, rejecting branching/duplicates/cycles/gaps/not-yet-effective); returns `{ ok, trusted, currentKey?: { keyId?, publicKeyJwk, fingerprint }, chain, errors }` |
+| `verifyKeyRotationChain` | Alias of `resolveRotatedKey` |
+| `rotationDigest(statement)`, `rotationSigningMessage(digest)` | SHA-256 of canonical rotation body (statement without `signature`); signed string `omni-receipt-v1:rotation:<digest>` |
+| `validateKeyRotation(statement)` | `{ issues, oldKeyFingerprint?, newKeyFingerprint? }`; never throws |
+| `ROTATION_VERSION`, `ROTATION_SIGNATURE_PREFIX` | `1`, `'omni-receipt-v1:rotation:'` |
+
+Rotation codes: `invalid-rotation`, `rotation-unsupported-version`, `rotation-invalid-signature`, `rotation-invalid-options`, `rotation-old-key-missing`, `rotation-old-key-invalid`, `rotation-old-key-mismatch`, `rotation-old-key-id-mismatch`, `rotation-key-id-mismatch`, `rotation-signature-invalid`, `rotation-not-yet-effective`, `rotation-branching`, `rotation-duplicate`, `rotation-cycle`, `rotation-gap`, `rotation-unexpected-key`. See SPEC §19.
+
+### Revocation lists / status (new in 0.4)
+
+| Export | What it does |
+| --- | --- |
+| `createRevocationList({ issuerKeyId, issuer?, privateKeyJwk, entries, issuedAt?, nextUpdateAt?, listId?, now? })` | Validate keys/entries and sign a `revocationVersion: 1` list; throws `TypeError`/`RangeError` on invalid input (duplicate kind+id, bad hex/digest, `nextUpdateAt <= issuedAt`, ...); `revokedAt` defaults to `issuedAt`, `listId` to a random `revocation-<32 hex>` |
+| `verifyRevocationList(list, { signerPublicKeyJwk?, now?, maxAgeMs?, requireFresh? })` | Never throws; returns `{ ok, trusted, digest?, listId?, checks: { structure, signature, freshness }, errors }`. Pinned revoker key required; `now >= nextUpdateAt` or `now - issuedAt > maxAgeMs` -> expired; `requireFresh` with no bound -> stale |
+| `checkRevocation({ receipt?, approval?, issuerKeyId?, approverKeyId?, issuerKeyFingerprint?, approverKeyFingerprint? }, lists)` | Never throws; entry matcher returning `{ revoked, matches: [{ listId, kind, id, digestMatch?, fingerprint?, revokedAt?, reason? }], errors }`. **Does not verify list signatures or freshness** — pass only lists you authenticated with `verifyRevocationList` |
+| `isRevoked(subject, lists)` | Boolean wrapper around `checkRevocation` |
+| `revocationListDigest(list)`, `revocationSigningMessage(digest)` | SHA-256 of canonical list body (list without `signature`); signed string `omni-receipt-v1:revocation:<digest>` |
+| `validateRevocationList(list)` | Structural/entry issues; never throws |
+| `REVOCATION_VERSION`, `REVOCATION_SIGNATURE_PREFIX` | `1`, `'omni-receipt-v1:revocation:'` |
+
+Revocation codes: `invalid-revocation-list`, `revocation-unsupported-version`, `revocation-invalid-signature`, `revocation-duplicate-entry`, `revocation-invalid-options`, `revocation-signer-key-missing`, `revocation-signer-key-invalid`, `revocation-signature-invalid`, `revocation-list-not-yet-valid`, `revocation-list-expired`, `revocation-list-stale`. No convenience wrapper `verifyReceiptWithRevocation` is provided: compose `verifyReceipt`/`verifyReceiptBundle` with `verifyRevocationList` + `checkRevocation` yourself, so list authentication, freshness and trust stay explicit. See SPEC §20.
+
 ### Omni task export bridge (new in 0.3)
 
 | Export | What it does |
@@ -515,9 +650,12 @@ Checkpoint codes: `invalid-checkpoint`, `checkpoint-unsupported-version`, `check
 
 | Export | What it does |
 | --- | --- |
-| `runConformanceVectors({ manifest, files }, options?)` | Run a vector suite against the reference implementation or an adapter (`options.implementation`); returns `{ ok, total, passed, failed, byKind, levels, cases }`; no I/O |
-| `referenceConformanceImplementation` | The reference operations used by default; spread it and override members to test another implementation |
-| `CONFORMANCE_LEVELS` | `['L1', 'L2', 'L3', 'L4', 'L5']` |
+| `runConformanceVectors({ manifest, files }, options?)` | Run the receipt-v1 vector suite against the reference implementation or an adapter (`options.implementation`); returns `{ ok, total, passed, failed, byKind, levels, cases }`; no I/O |
+| `referenceConformanceImplementation` | The reference receipt-v1 operations used by default; spread it and override members to test another implementation |
+| `runCheckpointConformanceVectors({ manifest, files }, options?)` | Run the checkpoint-v1 suite (manifest must carry `checkpointVersion: 1`); same report shape; adapter `{ canonicalJson, fingerprint, verifyChainCheckpoint, verifyChainAgainstCheckpoint, createChainCheckpoint? }` |
+| `referenceCheckpointConformanceImplementation` | The reference checkpoint operations used by default |
+| `runAllConformanceSuites({ 'receipt-v1'?, 'checkpoint-v1'? }, { receiptImplementation?, checkpointImplementation? }?)` | Run one or both suites; returns `{ ok, suite: 'all', total, passed, failed, cumulative: { total, passed, failed, ok }, suites: [{ name, ...report }] }` |
+| `CONFORMANCE_LEVELS` | `['L1', 'L2', 'L3', 'L4', 'L5']` (receipt-v1 levels; checkpoint-v1 cases are untagged) |
 
 The CLI (`src/cli.ts`) is not exported from the package root; it is the Node-only entry point.
 
@@ -543,15 +681,15 @@ A valid receipt with a valid approval establishes: **a holder of the issuer priv
 - **Not truth.** The issuer can sign a false or incomplete claim; the receipt does not prove the action was safe, correct, authorised by policy, or even that it happened. Corroborate `auditAnchor` with the host's audit log and `resultSummary` with the downstream system.
 - **Approval scope.** The approver signs the intended action (actor, service, action, resource, parameters fingerprint and validity window) — not the issuer, the receipt id or the outcome. One valid approval attestation can be embedded in several receipts, so "the approver approved this action" does not by itself prove the action happened once, or that the issuer's claimed outcome is what was approved. The optional replay guard is verifier state, not a format property.
 - **Not identity.** There is no KYC, CA, PKI, SSO or key directory. The approver's key proves possession, not that a particular named human understood what they signed. Compromise of either private key defeats the corresponding guarantee.
-- **No revocation, transparency log or key rotation protocol.** Key pinning, rotation, revocation and trust distribution are the host's / verifier's job. Nothing here tells you an issuer key was valid at signing time beyond the timestamps the issuer itself wrote. Signed checkpoints (0.3) record a head statement but add no log, witness, trusted timestamp or distribution channel.
+- **Rotation and revocation are signed artefacts, not managed lifecycles.** Key pinning, distribution, custody and policy remain the host's / verifier's job. 0.4 adds signed key-rotation statements (the old key endorses a new key — valid only if the old key was uncompromised, and NOT a revocation or a rewrite of receipts) and signed revocation lists (only as current and authentic as the list you obtain over a trusted channel with a pinned revoker key; no push, online status lookup, gossip, transparency log or freshness oracle). Nothing here tells you an issuer key was valid at signing time beyond the timestamps the issuer itself wrote and the lists/statements you choose to trust. Signed checkpoints record a head statement but add no log, witness, trusted timestamp or distribution channel. There is still no key-discovery or trust-anchor directory.
 - **Freshness and replay are verifier policy.** A receipt is a bearer artefact; it can be copied and presented again. Approval expiry and execution-time ordering are checked inside the receipt, but nothing stops replay of an old valid receipt. Add your own policy (freshness window, unique `id` and `approvalId` tracking, a trusted chain head, `now = execution time` for historical audits). The 0.2 helpers make this easier but persist nothing by default and are process-local without a host store. Clocks are self-asserted and can skew.
 - **Chains are continuity, not completeness.** A verified chain shows order and integrity from its first receipt (and, for a slice, from the anchored `prevDigest`) onward. An issuer can omit the tail, build a different fork, or produce a second chain with the same `chainId`; without a trusted head or external anchor you cannot detect that. **Checkpoints (0.3) are that external anchor only if the verifier obtains the checkpoint through a trusted channel and pins its signer key:** then truncation before `checkpoint.seq` and forks at `checkpoint.seq` are detected, while receipts after `checkpoint.seq` are simply not covered. A checkpoint signer can still sign a fork, nothing is published or witnessed, and `chainId` remains a label, not a globally unique registration.
 - **Fingerprints are not hiding commitments.** Guessable parameters (a boolean, a small amount, an email address) can be recovered by brute force. Do not fingerprint secrets; no encryption is provided. `display`, `resultSummary`, `errorCode`, `note`, resource names, keys and bundle notes may leak; redaction before calling the issuing helpers is your responsibility.
 - **Bundles add convenience, not trust or security.** They expose embedded public keys and any `note`, must be checked for pin matches, and can only be as complete as what the builder put in. A bundle with `ok: true, trusted: false` should not be treated as evidence of provenance.
 - **Omni task exports are a derived mapping, not Omni-issued receipts.** `from-omni-task` signs what it maps from the export with the bridge operator's keys; Omni did not sign at action or approval time, the adapter derives approval identity/timestamps/expiry and does not verify Omni's audit chain. The output is only as trustworthy as the export, the operator's key custody and the verifier's pins. See "Using Omni task exports".
-- **Schemas, vectors, CLI, helpers are not a certification.** The JSON Schemas are structural tooling aids (the reference library is the normative validator). The conformance vectors are a self-check of interoperability; they are not an audit and do not cover security, side channels, resource limits or key management. Conformance levels are self-certified; there is no certification authority. **Two implementation paths in this repository now pass the suite** — the reference browser-safe WebCrypto library and the independent Node/OpenSSL (node:crypto) verifier in `tools/` — but both are same-author work: this is cross-crypto-stack evidence, **not** a third-party implementation or an independent audit. No third-party implementation, external audit or transparency log exists yet (see [`ROADMAP.md`](ROADMAP.md)).
-- **Scope of the code.** No policy engine, sandbox, credential store, approval UI, storage, transport or network code. The replay helper is an in-memory/pluggable-store primitive, not a database. The receipt format records a decision; it does not make one. The CLI reads/writes local files only and is not a hardened signing service; its only signing command is the bulk-import `from-omni-task` adapter (no general issuing commands).
-- **Preview and portability.** `0.3.x` is an early, unaudited proposed format; the API and (via a version bump with migration notes) the format may change before 1.0. Format v1 wire compatibility with 0.1.0 is preserved. The test suite runs on Node 24; the library deliberately uses only standard ECMAScript, `TextEncoder` and WebCrypto so it *can* run in browsers and edge workers after TypeScript stripping/bundling, and a test enforces that library modules contain no `node:*` imports, `Buffer` or `process` — but browser execution itself is not exercised by this preview's CI.
+- **Schemas, vectors, CLI, helpers are not a certification.** The JSON Schemas are structural tooling aids (the reference library is the normative validator). The conformance vectors are a self-check of interoperability; they are not an audit and do not cover security, side channels, resource limits or key management. Conformance levels are self-certified; there is no certification authority. **Two implementation paths in this repository now pass the receipt-v1 suite (80 cases) and the checkpoint-v1 suite (50 cases)** — the reference browser-safe WebCrypto library and the independent Node/OpenSSL (node:crypto) verifier in `tools/` — but both are same-author work: this is cross-crypto-stack evidence, **not** a third-party implementation or an independent audit. Rotation statements and revocation lists are not in either conformance suite and are not cross-checked by the independent path; they have reference unit tests and structural schemas only. No third-party implementation, external audit or transparency log exists yet (see [`ROADMAP.md`](ROADMAP.md)).
+- **Scope of the code.** No policy engine, sandbox, credential store, approval UI, storage, transport or network code. The replay helper is an in-memory/pluggable-store primitive, not a database. The receipt format records a decision; it does not make one. The CLI reads/writes local files only and is not a hardened signing service. Its signing commands are the bulk-import `from-omni-task` adapter, `checkpoint create`, `rotation create` and `revocation create` — convenience commands that read local private key files; there are still no general commands for issuing arbitrary receipts/approvals.
+- **Preview and portability.** `0.4.x` is an early, unaudited proposed format; the API and (via a version bump with migration notes) the format may change before 1.0. Format v1 wire compatibility with 0.1.0 is preserved. The test suite runs on Node 24; the library deliberately uses only standard ECMAScript, `TextEncoder` and WebCrypto so it *can* run in browsers and edge workers after TypeScript stripping/bundling, and a test enforces that library modules contain no `node:*` imports, `Buffer` or `process` — but browser execution itself is not exercised by this preview's CI.
 - **Not a standard.** No standards body has adopted this; no production deployment is claimed. It is an open proposal for discussion and implementation. Governance is one open-source project, not a standards body; no vendor lock-in is claimed or created by the format, and none is prevented by it either if tooling and trust anchors stay centralised.
 
 ## Relationship to Omni and other packages
@@ -572,13 +710,15 @@ No dependencies run in either direction between `omni-receipt` and those package
 
 ```bash
 node --test                                  # all tests (Node >= 22.18 / 24, no install)
-node src/cli.ts conformance                  # run the committed conformance suite (reference webcrypto)
-node src/cli.ts conformance --implementation openssl   # same 80 cases through the independent node:crypto verifier
-node tools/generate-vectors.ts               # regenerate vectors/ (review the diff; rewrites signatures)
+node src/cli.ts conformance                  # all committed suites (receipt-v1 + checkpoint-v1) with reference WebCrypto
+node src/cli.ts conformance --suite checkpoint-v1 --implementation openssl
+node src/cli.ts conformance --implementation openssl   # 80 + 50 cases through the independent node:crypto verifier
+node tools/generate-vectors.ts               # regenerate vectors/receipt-v1 (review the diff; rewrites signatures)
+node tools/generate-checkpoint-vectors.ts    # regenerate vectors/checkpoint-v1 (review the diff; rewrites signatures)
 ```
 
-Node ≥ 22.18 (CI uses Node 24) is required. There are no install or build steps. The library source contains no network access and no `node:*` imports; only `src/cli.ts` and the Node-only test/tool files use `node:fs`/`node:path`, and `tools/openssl-verifier.ts` uses `node:crypto` for the independent implementation. Tests use `node:test` / `node:assert/strict`. Locally on Node v24.21.0: **102 tests, 102 pass**; conformance CLI: **80/80 cases pass** with both `--implementation reference` and `--implementation openssl` (L1–L5).
+Node ≥ 22.18 (CI uses Node 24) is required. There are no install or build steps. The library source contains no network access and no `node:*` imports; only `src/cli.ts` and the Node-only test/tool files use `node:fs`/`node:path`, and `tools/openssl-verifier.ts` uses `node:crypto` for the independent implementation. Tests use `node:test` / `node:assert/strict`. Locally on Node v24.21.0: **144 tests, 144 pass**; conformance CLI: **80/80 receipt-v1 + 50/50 checkpoint-v1 cases pass** with both `--implementation reference` and `--implementation openssl`.
 
 Optional strict type-check (not required by CI; TypeScript is not a dependency of this package): with a local TypeScript 5.x and `@types/node` available, run `tsc -p tsconfig.json --noEmit --typeRoots <path-to>/@types`. The library, CLI, tests and tools are written to be strict-clean; `tsconfig.json` exists for that check and does not affect runtime.
 
-The normative format, verification order and error vocabulary are in [`SPEC.md`](SPEC.md). Conformance suite: [`vectors/receipt-v1/README.md`](vectors/receipt-v1/README.md). Governance, versioning and levels: [`GOVERNANCE.md`](GOVERNANCE.md). Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md). Backlog and v1.0 criteria: [`ROADMAP.md`](ROADMAP.md). Changes: [`CHANGELOG.md`](CHANGELOG.md). Security reporting and scope: [`SECURITY.md`](SECURITY.md). Licensed under Apache-2.0; see [`LICENSE`](LICENSE).
+The normative format, verification order and error vocabulary are in [`SPEC.md`](SPEC.md). Conformance suites: [`vectors/receipt-v1/README.md`](vectors/receipt-v1/README.md) and [`vectors/checkpoint-v1/README.md`](vectors/checkpoint-v1/README.md). Governance, versioning and levels: [`GOVERNANCE.md`](GOVERNANCE.md). Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md). Backlog and v1.0 criteria: [`ROADMAP.md`](ROADMAP.md). Changes: [`CHANGELOG.md`](CHANGELOG.md). Security reporting and scope: [`SECURITY.md`](SECURITY.md). Licensed under Apache-2.0; see [`LICENSE`](LICENSE).

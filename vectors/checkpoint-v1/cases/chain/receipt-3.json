@@ -1,0 +1,44 @@
+{
+  "body": {
+    "version": 1,
+    "id": "chain-receipt-0003",
+    "issuedAt": "2026-12-16T10:00:03.000Z",
+    "issuer": {
+      "keyId": "test-issuer-key",
+      "id": "acme-agent-host",
+      "name": "Acme agent host"
+    },
+    "actor": {
+      "type": "agent",
+      "id": "agent-ada",
+      "name": "Ada"
+    },
+    "action": {
+      "service": "github",
+      "action": "issue.comment",
+      "resource": "acme/web#73",
+      "paramsFingerprint": "902e3341cc58b72dc23c09312c147f0f5dd65c4ded36afe1aa05d68b4ae877f7"
+    },
+    "decision": {
+      "decision": "auto-approved",
+      "risk": "low",
+      "reversibility": "reversible",
+      "policyId": "policy.issue.comment"
+    },
+    "outcome": {
+      "status": "succeeded",
+      "resultSummary": "posted comment 3",
+      "startedAt": "2026-12-16T10:00:03.000Z",
+      "finishedAt": "2026-12-16T10:00:03.000Z"
+    },
+    "chain": {
+      "chainId": "chain-acme-2026-12",
+      "seq": 3,
+      "prevReceipt": "026893852c8dc4f17195ed7a495da7be1034f51595408a0f1a1ca5fd48d87567"
+    }
+  },
+  "signature": {
+    "alg": "ES256",
+    "value": "qBsfX4LRZmor9_D-gpTM65u_5aayIRrUrJ0OPkChoVomiOfB9m8Qp3z-dRI0fJJYVTTEAR80hYKzkNzjPsFbUA"
+  }
+}

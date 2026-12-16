@@ -1,0 +1,14 @@
+{
+  "name": "test-other-key",
+  "role": "issuer-or-approver",
+  "keyId": "test-other-key",
+  "keyFingerprint": "2d29b4427076a25f5ca916a0eed610521f90b68c68d437c31bfbff5649074796",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed key for omni-receipt conformance vectors and local demos. Never use it in production.",
+  "publicKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "TEOLVi55sFkfe1Hl8bZLdAqBp3G3wTZrYfhsKCwNR2A",
+    "y": "7LE42iqfZ6GnWp0E7sHS6TEe7ZrNXC0CbYvKWXgwcDc"
+  }
+}

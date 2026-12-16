@@ -4,13 +4,18 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
+  referenceCheckpointConformanceImplementation,
   referenceConformanceImplementation,
+  runCheckpointConformanceVectors,
   runConformanceVectors,
 } from '../src/index.ts';
-import type { ConformanceImplementation } from '../src/index.ts';
+import type {
+  CheckpointConformanceImplementation, CheckpointConformanceVectors, ConformanceImplementation,
+} from '../src/index.ts';
 import {
   canonicalJson as opensslCanonicalJson,
   fingerprint as opensslFingerprint,
+  opensslCheckpointConformanceImplementation,
   opensslConformanceImplementation,
 } from '../tools/openssl-verifier.ts';
 import { loadVectorsDir } from '../tools/load-suite.ts';
@@ -18,7 +23,10 @@ import { loadVectorsDir } from '../tools/load-suite.ts';
 const REPO = fileURLToPath(new URL('..', import.meta.url));
 const CLI = fileURLToPath(new URL('../src/cli.ts', import.meta.url));
 const VECTORS_DIR = fileURLToPath(new URL('../vectors/receipt-v1', import.meta.url));
+const CHECKPOINT_VECTORS_DIR = fileURLToPath(new URL('../vectors/checkpoint-v1', import.meta.url));
 const vectors = loadVectorsDir(VECTORS_DIR);
+const checkpointVectors = loadVectorsDir(CHECKPOINT_VECTORS_DIR);
+const CHECKPOINT_NOW = '2026-12-16T10:01:30.000Z';
 const NOW = '2026-12-16T10:01:00.000Z';
 
 function runCli(args: string[]) {
@@ -144,6 +152,92 @@ test('the two implementations agree directly on every receipt, approval, chain a
   }
 });
 
+test('all committed checkpoint-v1 vectors pass through BOTH implementations with the same case-by-case outcomes', async () => {
+  assert.equal(checkpointVectors.manifest.suite, 'omni-receipt-checkpoint-conformance');
+  assert.equal(checkpointVectors.manifest['checkpointVersion'], 1);
+  const reference = await runCheckpointConformanceVectors(checkpointVectors);
+  const openssl = await runCheckpointConformanceVectors(checkpointVectors, {
+    implementation: opensslCheckpointConformanceImplementation as Partial<CheckpointConformanceImplementation>,
+  });
+
+  assert.equal(reference.total, checkpointVectors.manifest.cases.length);
+  assert.ok(reference.total >= 45, `expected a substantial checkpoint suite, got ${reference.total}`);
+  assert.equal(reference.ok, true, JSON.stringify(reference.cases.filter((entry) => !entry.passed), null, 2));
+  assert.equal(openssl.ok, true, JSON.stringify(openssl.cases.filter((entry) => !entry.passed), null, 2));
+  assert.equal(openssl.total, reference.total);
+  assert.equal(openssl.passed, reference.passed);
+  assert.equal(openssl.failed, 0);
+
+  assert.deepEqual(openssl.cases.map((entry) => entry.id), reference.cases.map((entry) => entry.id));
+  assert.deepEqual(
+    openssl.cases.map((entry) => ({ id: entry.id, passed: entry.passed })),
+    reference.cases.map((entry) => ({ id: entry.id, passed: entry.passed })),
+  );
+  assert.deepEqual(openssl.byKind, reference.byKind);
+});
+
+test('the two implementations agree directly on every checkpoint and chain-checkpoint vector case', async () => {
+  const ref = referenceCheckpointConformanceImplementation;
+  const ossl = opensslCheckpointConformanceImplementation;
+  const manifest = checkpointVectors.manifest;
+  const files = checkpointVectors.files;
+  const keys = new Map((manifest.keys ?? []).map((entry) => [entry.name, entry]));
+  const jwk = (name: string) => {
+    const entry = keys.get(name);
+    assert.ok(entry?.publicKey, `unknown key ${name}`);
+    const file = files[entry.publicKey] as { publicKeyJwk: never };
+    return file.publicKeyJwk;
+  };
+  const codeSet = (errors: Array<{ code: string }>): string[] => [...new Set(errors.map((issue) => issue.code))].sort();
+  let compared = 0;
+
+  for (const testCase of manifest.cases) {
+    const options = (testCase.options ?? {}) as Record<string, unknown>;
+    if (testCase.kind === 'checkpoint') {
+      const checkpoint = files[testCase.input as string];
+      const opts = {
+        ...(typeof options.signerKey === 'string' ? { signerPublicKeyJwk: jwk(options.signerKey) } : {}),
+        ...(options.now !== undefined ? { now: options.now } : {}),
+        ...(options.maxAgeMs !== undefined ? { maxAgeMs: options.maxAgeMs } : {}),
+        ...(options.expectedSignerKeyId !== undefined ? { expectedSignerKeyId: options.expectedSignerKeyId } : {}),
+      };
+      const a = await ref.verifyChainCheckpoint(checkpoint, opts as never);
+      const b = await ossl.verifyChainCheckpoint(checkpoint, opts as never);
+      assert.equal(b.ok, a.ok, `${testCase.id}: ok`);
+      assert.equal(b.trusted, a.trusted, `${testCase.id}: trusted`);
+      assert.equal(b.digest, a.digest, `${testCase.id}: digest`);
+      assert.deepEqual(codeSet(b.errors), codeSet(a.errors), `${testCase.id}: error code set`);
+      compared += 1;
+    } else if (testCase.kind === 'chain-checkpoint') {
+      const input = testCase.input as { receipts: unknown; checkpoint: string };
+      const receipts = Array.isArray(input.receipts) ? input.receipts.map((refPath) => files[refPath as string]) : input.receipts;
+      const checkpoint = files[input.checkpoint];
+      const opts = {
+        ...(typeof options.issuerKey === 'string' ? { issuerPublicKeyJwk: jwk(options.issuerKey) } : {}),
+        ...(typeof options.signerKey === 'string' ? { signerPublicKeyJwk: jwk(options.signerKey) } : {}),
+        ...(options.now !== undefined ? { now: options.now } : {}),
+        ...(options.maxAgeMs !== undefined ? { maxAgeMs: options.maxAgeMs } : {}),
+        ...(options.requireApproval !== undefined ? { requireApproval: options.requireApproval } : {}),
+        ...(options.expectedSignerKeyId !== undefined ? { expectedSignerKeyId: options.expectedSignerKeyId } : {}),
+      };
+      const a = await ref.verifyChainAgainstCheckpoint(receipts, checkpoint, opts as never);
+      const b = await ossl.verifyChainAgainstCheckpoint(receipts, checkpoint, opts as never);
+      assert.equal(b.ok, a.ok, `${testCase.id}: ok`);
+      assert.equal(b.trusted, a.trusted, `${testCase.id}: trusted`);
+      assert.equal(b.receiptsChecked, a.receiptsChecked, `${testCase.id}: receiptsChecked`);
+      assert.equal(b.checkpointSeq, a.checkpointSeq, `${testCase.id}: checkpointSeq`);
+      assert.equal(b.digest, a.digest, `${testCase.id}: digest`);
+      assert.deepEqual(codeSet(b.errors), codeSet(a.errors), `${testCase.id}: error code set`);
+      assert.equal(b.errors[0]?.index, a.errors[0]?.index, `${testCase.id}: first error index`);
+      assert.equal(b.errors[0]?.seq, a.errors[0]?.seq, `${testCase.id}: first error seq`);
+      compared += 1;
+    }
+  }
+  const expectedCompared = manifest.cases.filter((entry) => entry.kind === 'checkpoint' || entry.kind === 'chain-checkpoint').length;
+  assert.equal(compared, expectedCompared);
+  assert.ok(compared >= 40);
+});
+
 test('the openssl verifier is a separate code path: node:crypto, no runtime import of the reference verifier', () => {
   const text = readFileSync(fileURLToPath(new URL('../tools/openssl-verifier.ts', import.meta.url)), 'utf8');
   assert.match(text, /from 'node:crypto'/);
@@ -164,29 +258,66 @@ test('the openssl verifier is a separate code path: node:crypto, no runtime impo
   for (const key of ['canonicalJson', 'fingerprint', 'verifyReceipt', 'verifyApproval', 'verifyReceiptChain', 'verifyReceiptBundle', 'issueReceipt', 'issueApprovalAttestation']) {
     assert.equal(typeof (opensslConformanceImplementation as unknown as Record<string, unknown>)[key], 'function', key);
   }
+  for (const key of ['canonicalJson', 'fingerprint', 'verifyChainCheckpoint', 'verifyChainAgainstCheckpoint', 'createChainCheckpoint']) {
+    assert.equal(typeof (opensslCheckpointConformanceImplementation as unknown as Record<string, unknown>)[key], 'function', key);
+  }
+  // The checkpoint implementation defines its own signing prefix/digest code in tools/, not via src/ runtime imports.
+  assert.match(text, /CHECKPOINT_SIGNATURE_PREFIX = 'omni-receipt-v1:checkpoint:'/);
+  assert.match(text, /function verifyChainCheckpoint\(/);
+  assert.match(text, /function verifyChainAgainstCheckpoint\(/);
+  assert.match(text, /function createChainCheckpoint\(/);
 });
 
-test('CLI conformance --implementation openssl passes the suite; default is reference; unknown names are usage errors', () => {
+test('CLI conformance --implementation openssl passes all suites; default runs receipt-v1 + checkpoint-v1; unknown names are usage errors', () => {
+  const checkpointTotal = checkpointVectors.manifest.cases.length;
   const opensslRun = runCli(['conformance', '--implementation', 'openssl', '--json']);
   assert.equal(opensslRun.status, 0, opensslRun.stderr);
-  const opensslReport = JSON.parse(opensslRun.stdout) as { ok: boolean; total: number; passed: number; failed: number };
+  const opensslReport = JSON.parse(opensslRun.stdout) as {
+    ok: boolean; suite: string; total: number; passed: number; failed: number;
+    suites: Array<{ name: string; total: number; passed: number; ok: boolean }>;
+  };
   assert.equal(opensslReport.ok, true);
-  assert.equal(opensslReport.total, 80);
-  assert.equal(opensslReport.passed, 80);
+  assert.equal(opensslReport.suite, 'all');
+  assert.equal(opensslReport.total, 80 + checkpointTotal);
+  assert.equal(opensslReport.passed, 80 + checkpointTotal);
   assert.equal(opensslReport.failed, 0);
+  assert.deepEqual(opensslReport.suites.map((suite) => suite.name), ['receipt-v1', 'checkpoint-v1']);
+  assert.equal(opensslReport.suites[0]?.total, 80);
+  assert.equal(opensslReport.suites[1]?.total, checkpointTotal);
+  assert.equal(opensslReport.suites.every((suite) => suite.ok), true);
 
   const opensslHuman = runCli(['conformance', '--implementation', 'openssl']);
   assert.equal(opensslHuman.status, 0, opensslHuman.stderr);
   assert.match(opensslHuman.stdout, /implementation: openssl/);
   assert.match(opensslHuman.stdout, /80\/80 cases passed, 0 failed/);
+  assert.match(opensslHuman.stdout, new RegExp(`${checkpointTotal}\\/${checkpointTotal} cases passed, 0 failed`));
+  assert.match(opensslHuman.stdout, new RegExp(`TOTAL: ${80 + checkpointTotal}\\/${80 + checkpointTotal} cases passed, 0 failed`));
+
+  // --suite selects one suite for either implementation (the 80 receipt-v1 vectors are unchanged).
+  const receiptOnly = runCli(['conformance', '--suite', 'receipt-v1', '--implementation', 'openssl', '--json']);
+  assert.equal(receiptOnly.status, 0, receiptOnly.stderr);
+  const receiptReport = JSON.parse(receiptOnly.stdout) as { suite: string; total: number; passed: number; ok: boolean };
+  assert.equal(receiptReport.suite, 'omni-receipt-conformance');
+  assert.equal(receiptReport.total, 80);
+  assert.equal(receiptReport.passed, 80);
+  assert.equal(receiptReport.ok, true);
+  const checkpointOnly = runCli(['conformance', '--suite', 'checkpoint-v1', '--implementation', 'openssl', '--json']);
+  assert.equal(checkpointOnly.status, 0, checkpointOnly.stderr);
+  const checkpointReport = JSON.parse(checkpointOnly.stdout) as { suite: string; total: number; passed: number; ok: boolean };
+  assert.equal(checkpointReport.suite, 'omni-receipt-checkpoint-conformance');
+  assert.equal(checkpointReport.total, checkpointTotal);
+  assert.equal(checkpointReport.passed, checkpointTotal);
+  assert.equal(checkpointReport.ok, true);
 
   const referenceRun = runCli(['conformance', '--implementation', 'reference', '--json']);
   assert.equal(referenceRun.status, 0, referenceRun.stderr);
-  assert.equal((JSON.parse(referenceRun.stdout) as { passed: number }).passed, 80);
+  assert.equal((JSON.parse(referenceRun.stdout) as { passed: number }).passed, 80 + checkpointTotal);
   const defaultRun = runCli(['conformance', '--json']);
   assert.equal(defaultRun.status, 0, defaultRun.stderr);
-  assert.equal(JSON.parse(defaultRun.stdout).passed, 80);
+  assert.equal(JSON.parse(defaultRun.stdout).passed, 80 + checkpointTotal);
 
   assert.equal(runCli(['conformance', '--implementation', 'nope']).status, 2);
   assert.equal(runCli(['conformance', '--implementation']).status, 2);
+  assert.equal(runCli(['conformance', '--suite', 'nope']).status, 2);
+  assert.equal(runCli(['conformance', '--suite', 'all', '--vectors', VECTORS_DIR]).status, 2);
 });

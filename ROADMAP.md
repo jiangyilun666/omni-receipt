@@ -1,10 +1,51 @@
 # Roadmap — Agent Action Receipts track
 
 This is an honest backlog, not a promise or a release schedule. `omni-receipt` is a proposed
-primitive; the goal of 0.2 was to make the **rules** of the track concrete and checkable, and of
-0.3 to add **evidence** (a second implementation path, signed chain checkpoints, an Omni export
-adapter) without claiming that the track is settled. Anything not listed under "Done" is not
-done; same-author work is not a third-party audit.
+primitive; the goal of 0.2 was to make the **rules** of the track concrete and checkable, 0.3
+added **evidence** (a second implementation path, signed chain checkpoints, an Omni export
+adapter), and 0.4 adds **lifecycle & anchoring conformance** (a checkpoint-v1 suite passed by
+both implementation paths, signed key-rotation statements, signed revocation lists, and
+CLI/anchoring integration) without claiming that the track is settled. Anything not listed under
+"Done" is not done; same-author work is not a third-party audit.
+
+## Done in 0.4.0 (2026-12-16)
+
+- **Checkpoint-v1 conformance suite** (`vectors/checkpoint-v1/`, suite
+  `omni-receipt-checkpoint-conformance` 1.0.0, `checkpointVersion: 1`, 50 cases / 34 fixtures):
+  checkpoint verification (pinned signer, tampered fields/signature/envelope/version,
+  wrong/missing signer, keyId mismatch, freshness), checkpoint issuance from a contiguous chain,
+  and chain-against-checkpoint verification (happy path with extra receipts allowed, truncation,
+  fork / `headReceiptId` mismatch, chainId mismatch, malformed inputs). Browser-safe
+  `runCheckpointConformanceVectors()` / `runAllConformanceSuites()` runners; CLI `conformance
+  --suite receipt-v1|checkpoint-v1|all` (default `all`) with per-suite JSON results and cumulative
+  totals. **Both implementation paths pass 80 receipt-v1 + 50 checkpoint-v1 cases**, and the
+  independent Node/OpenSSL implementation now has its own checkpoint verify/chain/issuance code.
+  Still same-author cross-crypto-stack evidence — not a third-party implementation or audit.
+- **Signed key-rotation statements** (`rotationVersion: 1`, `src/rotation.ts`,
+  `schema/key-rotation.schema.json`): `createKeyRotation`, `verifyKeyRotation` (pinned old key
+  required; fail closed), `resolveRotatedKey` / `verifyKeyRotationChain` (root-anchored walk
+  rejecting branching/duplicates/cycles/gaps/not-yet-effective links), `validateKeyRotation`.
+  A rotation proves the old key holder endorsed the new key only if the old key was uncompromised;
+  it is **not** revocation, does not rewrite receipts, and has **no conformance vectors and no
+  independent implementation** yet. 11 unit tests + CLI `rotation create` / `verify-rotation`.
+- **Signed revocation lists / status** (`revocationVersion: 1`, `src/revocation.ts`,
+  `schema/revocation-list.schema.json`): `createRevocationList`, `verifyRevocationList` (pinned
+  revoker key required; `nextUpdateAt`/`maxAgeMs`/`requireFresh` freshness), `checkRevocation` /
+  `isRevoked` for receipt ids, approval ids and keyIds/fingerprints with optional digests.
+  Revocation only works with a current, authenticated list obtained over a trusted channel and a
+  pinned revoker key; there is no push/online status/transparency log. **No conformance vectors
+  and no independent implementation** yet. 11 unit tests + CLI `revocation create`,
+  `verify-revocation`, `check-revocation`.
+- **CLI / anchoring integration:** `checkpoint create`, `verify-checkpoint`, and
+  `--checkpoint` + `--checkpoint-key` (+ `--checkpoint-key-id`, `--checkpoint-max-age-ms`) on
+  `verify-chain` / `verify-bundle`; `verify-bundle --checkpoint` requires exactly one pinned
+  issuer key, at most one approver key, a full chain from seq 1, and a separate checkpoint-signer
+  pin; combined `ok`/`trusted`; `--require-trusted` requires both. New end-to-end CLI tests;
+  private key material is never printed or embedded. **Not added:** general receipt/approval
+  issuing commands.
+- **Docs/tests:** 102 -> 144 tests; new checkpoint-v1 README, 6 schemas, updated SPEC (§19–§22),
+  README, GOVERNANCE, CONTRIBUTING, SECURITY, CHANGELOG, tools README. Package 0.4.0. Format v1,
+  the 80-case receipt-v1 suite and its fixtures remain unchanged.
 
 ## Done in 0.3.0 (2026-12-16)
 
@@ -94,26 +135,35 @@ unless explicitly noted.
   out-of-band pinning (JWKS-like endpoint, DNS, registry, organisation directory). Deliberately
   out of scope for the format; must not become a required network dependency of verification.
   Status: not designed.
-- **Key rotation.** How one issuer/approver label maps to multiple keys over time, overlap
-  windows, and what a verifier accepts. Current bundles can carry several keys and verify by
-  trying embedded candidates, but there is no rotation protocol or history. Status: not designed.
-- **Revocation and status.** No revocation list, OCSP-like check, short-lived key policy or
-  "was this key valid at signing time" evidence. Key compromise cannot be signalled inside v1.
-  Status: not designed (would need a separate artefact/version; likely not in the receipt).
+- **Key rotation.** 0.4.0 adds **signed rotation statements** (`rotationVersion: 1`, SPEC §19):
+  the old key endorses a new key, standalone verification requires pinning the old key, and
+  `resolveRotatedKey` walks a chain from a pinned root. What is still missing: conformance vectors
+  and an independent implementation for rotation, a story for how a verifier obtains the
+  statements/root pins, overlap windows and "which key was valid at signing time" policy, and
+  handling of key compromise (a stolen old key can sign a rotation). Status: primitive added;
+  lifecycle protocol, vectors and cross-stack evidence remain open.
+- **Revocation and status.** 0.4.0 adds **signed revocation lists** (`revocationVersion: 1`,
+  SPEC §20) with pinned-revoker verification, `nextUpdateAt`/`maxAgeMs`/`requireFresh` freshness
+  and receipt/approval/key matching. Still missing: conformance vectors and an independent
+  implementation, online/push distribution or discovery (deliberately out of scope), OCSP-like
+  or transparency-backed status, short-lived key policy, and "was this key valid at signing
+  time" evidence. A stale/suppressed list is a risk. Status: signed-list primitive added; online
+  status and vectors remain open.
 - **Trust anchors and pin distribution.** Beyond "caller pins JWKs/fingerprints", no guidance on
   pinning operations, key ceremonies, HSM/secure-element storage or multi-party custody of issuer
   and approver keys. Status: guidance only, no tooling.
 
 ### Evidence quality
 
-- **Transparency / anchoring.** 0.3.0 adds **signed chain checkpoints** (`checkpointVersion: 1`,
-  SPEC §16): a trusted checkpoint (pinned signer key, trusted delivery channel) detects truncation
+- **Transparency / anchoring.** 0.3.0 added **signed chain checkpoints** (`checkpointVersion: 1`,
+  SPEC §16) and 0.4.0 adds a committed checkpoint conformance suite passed by both implementation
+  paths: a trusted checkpoint (pinned signer key, trusted delivery channel) detects truncation
   before its seq and forks at its seq. `auditAnchor` is still only a signed hash supplied by the
   issuer. There is still **no transparency log, witness, timestamp authority, checkpoint
   distribution/publication channel or audit-system recipe** defining what an anchor commits to or
   how a third party checks it. A checkpoint signer can sign a fork; checkpoints prevent quiet
-  edits of a presented sequence only up to the checkpointed seq. Status: checkpoint primitive
-  added; transparency/witnessing remains an open design question.
+  edits of a presented sequence only up to the checkpointed seq. Status: checkpoint primitive and
+  conformance suite added; transparency/witnessing remains an open design question.
 - **Trusted timestamps.** All times are issuer/approver assertions. `approvedAt <= startedAt <
   expiresAt` is checked from the signed data, and `now` is the verifier's clock; clock skew and
   backdating are policy concerns. No TSA/RFC 3161 or monotonic-clock binding. Status: not designed.
@@ -143,10 +193,11 @@ unless explicitly noted.
   profiles (max ages, trusted-head distribution, replay-store durability, multi-tenant stores),
   and the built-in replay guard is process-local by default. Status: helpers only.
 - **Reference CLI hardening.** `keygen` writes local PEM-free JWK files; it is not an HSM/keychain
-  tool. The CLI's only signing command is the bulk-import `from-omni-task` adapter (0.3.0);
-  general CLI commands for issuing arbitrary receipts/approvals are intentionally not included yet
-  (issuance cases cover the library). A safe general issuing CLI with key-custody guidance is
-  future work. Status: not yet.
+  tool. The CLI's signing commands are the bulk-import `from-omni-task` adapter (0.3.0),
+  `checkpoint create`, `rotation create` and `revocation create` (0.4.0); general CLI commands for
+  issuing arbitrary receipts/approvals are intentionally not included yet (issuance cases cover
+  the library). They read private key files from disk and are not a hardened signing service. A
+  safe general issuing CLI with key-custody guidance is future work. Status: not yet.
 - **Distribution.** npm publication (v0.3.0-preview or later), package signing/provenance and
   versioned schema/vector identifiers. Lead/publisher step; not done by this repository's 0.3
   work alone.
@@ -158,8 +209,9 @@ unless explicitly noted.
 
 1. Format v1 spec unchanged since 0.1 with no known wire ambiguities; bug fixes documented.
 2. At least two independent implementations (different authors, ideally different languages) pass
-   the committed vectors at L1–L4, with public runners and reproducible results. (The 0.3.0
-   same-author Node/OpenSSL path does **not** satisfy this criterion by itself.)
+   the committed vectors at L1–L4 (and ideally the checkpoint-v1 suite), with public runners and
+   reproducible results. (The same-author Node/OpenSSL path does **not** satisfy this criterion by
+   itself, and rotation/revocation have no committed vectors yet.)
 3. At least one independent security review of the crypto, canonicalization, verification and
    key-handling surfaces, with findings resolved or documented.
 4. A stable, versioned conformance suite and schemas; a clear freeze on suite semantics.

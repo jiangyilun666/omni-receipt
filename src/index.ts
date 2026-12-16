@@ -75,6 +75,61 @@ export type {
 } from './checkpoint.ts';
 
 export {
+  ROTATION_SIGNATURE_PREFIX,
+  ROTATION_VERSION,
+  createKeyRotation,
+  resolveRotatedKey,
+  rotationDigest,
+  rotationSigningMessage,
+  validateKeyRotation,
+  verifyKeyRotation,
+  verifyKeyRotationChain,
+} from './rotation.ts';
+export type {
+  CreateKeyRotationInput,
+  KeyRotationBody,
+  KeyRotationStatement,
+  ResolveRotatedKeyInput,
+  ResolveRotatedKeyResult,
+  ResolvedKeyState,
+  RotationChecks,
+  RotationErrorCode,
+  RotationIssue,
+  RotationKeyRef,
+  ValidateKeyRotationResult,
+  VerifyKeyRotationOptions,
+  VerifyKeyRotationResult,
+} from './rotation.ts';
+
+export {
+  REVOCATION_SIGNATURE_PREFIX,
+  REVOCATION_VERSION,
+  checkRevocation,
+  createRevocationList,
+  isRevoked,
+  revocationListDigest,
+  revocationSigningMessage,
+  validateRevocationList,
+  verifyRevocationList,
+} from './revocation.ts';
+export type {
+  CheckRevocationResult,
+  CreateRevocationListInput,
+  RevocationEntry,
+  RevocationEntryKind,
+  RevocationErrorCode,
+  RevocationIssue,
+  RevocationIssuer,
+  RevocationList,
+  RevocationListBody,
+  RevocationListChecks,
+  RevocationMatch,
+  RevocationSubject,
+  VerifyRevocationListOptions,
+  VerifyRevocationListResult,
+} from './revocation.ts';
+
+export {
   DEFAULT_REPLAY_KEY_PREFIX,
   checkFreshness,
   createReplayGuard,
@@ -113,10 +168,17 @@ export type {
 
 export {
   CONFORMANCE_LEVELS,
+  referenceCheckpointConformanceImplementation,
   referenceConformanceImplementation,
+  runAllConformanceSuites,
+  runCheckpointConformanceVectors,
   runConformanceVectors,
 } from './conformance.ts';
 export type {
+  AllConformanceOptions,
+  AllConformanceReport,
+  CheckpointConformanceImplementation,
+  CheckpointConformanceVectors,
   ConformanceCase,
   ConformanceCaseKind,
   ConformanceCaseReport,
@@ -127,6 +189,10 @@ export type {
   ConformanceLevelReport,
   ConformanceManifest,
   ConformanceReport,
+  ConformanceSuiteName,
+  ConformanceSuiteResult,
+  ConformanceSuiteSelection,
   ConformanceVectors,
+  RunCheckpointConformanceOptions,
   RunConformanceOptions,
 } from './conformance.ts';

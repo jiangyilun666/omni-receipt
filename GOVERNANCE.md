@@ -21,18 +21,22 @@ deliberately modest about what this project is and is not.
 - **Two implementation paths live in this repository — both same-author.** `omni-receipt` (this
   package) is the reference; since 0.3.0 the repository also contains an independent
   Node/OpenSSL (`node:crypto`) conformance implementation in `tools/openssl-verifier.ts` with its
-  own canonical JSON, SHA-256, ECDSA and verification code. Both pass the same 80-case suite.
-  They share an author and a project, so this is **cross-crypto-stack, cross-code-path evidence**,
-  not an independent third-party implementation, clean-room implementation or audit. A shared
-  misreading of the spec would not be caught. The authors are not the authority on what is
-  correct: `SPEC.md` and the committed test vectors are. Third-party implementations, independent
-  security review, an external audit and transparency logs are still missing (see `ROADMAP.md`).
-- **Version 0.3.0 is an unaudited preview.** The format version is 1; the package version is
-  0.3.0. API details may still change before 1.0, but breaking changes to the v1 wire format are
+  own canonical JSON, SHA-256, ECDSA and verification code. Since 0.4.0 both paths pass the same
+  **80-case receipt-v1 suite and 50-case checkpoint-v1 suite** (the independent path has its own
+  checkpoint verify/chain/issuance code). They share an author and a project, so this is
+  **cross-crypto-stack, cross-code-path evidence**, not an independent third-party implementation,
+  clean-room implementation or audit. A shared misreading of the spec would not be caught. The
+  authors are not the authority on what is correct: `SPEC.md` and the committed test vectors are.
+  Third-party implementations, independent security review, an external audit and transparency
+  logs are still missing (see `ROADMAP.md`).
+- **Version 0.4.0 is an unaudited preview.** The format version is 1; the package version is
+  0.4.0. API details may still change before 1.0, but breaking changes to the v1 wire format are
   handled by the versioning policy below, not by silently editing v1. Checkpoints
-  (`checkpointVersion: 1`) and the Omni task-export bridge are separate artefacts/adapter, not
+  (`checkpointVersion: 1`), key-rotation statements (`rotationVersion: 1`), revocation lists
+  (`revocationVersion: 1`) and the Omni task-export bridge are separate artefacts/adapter, not
   part of the frozen v1 receipt wire format; the bridge is non-normative and has no conformance
-  vectors.
+  vectors. Rotation and revocation have no conformance vectors in 0.4.0 (unit tests + schemas
+  only), and the independent implementation covers receipt-v1 and checkpoint-v1 only.
 
 ## Versioning
 
@@ -41,9 +45,12 @@ There are four version numbers. They move independently:
 | Version | Where | Meaning |
 | --- | --- | --- |
 | **Format version** (`version: 1`, `bundleVersion: 1`, signing prefixes `omni-receipt-v1:*`, `formatVersion` in the manifest) | wire data and SPEC | Breaking changes to canonicalization, signing, field semantics or verification rules. **v1 is frozen.** |
-| **Suite version** (`suiteVersion`, e.g. `1.0.0`) | `vectors/receipt-v1/manifest.json` | Additions or corrections to the test vectors for format v1. Changing expectations or adding cases bumps it; it never changes format v1 semantics by itself. |
+| **Suite version** (`suiteVersion`, e.g. `1.0.0`) | `vectors/receipt-v1/manifest.json` and `vectors/checkpoint-v1/manifest.json` | Additions or corrections to the test vectors for that suite. Each suite is versioned independently: changing expectations or adding cases bumps that suite's version; it never changes format v1 semantics by itself. The receipt-v1 suite stays `1.0.0` / 80 cases; the checkpoint-v1 suite is `omni-receipt-checkpoint-conformance` `1.0.0` / 50 cases. |
 | **Package version** (semver, `0.3.0`, later `1.0.0`) | `package.json` | The reference library, CLI, helper APIs, schemas and docs. Additive APIs/features bump minor (pre-1.0), fixes bump patch. |
-| **Checkpoint version** (`checkpointVersion: 1`) | checkpoint artefacts; `schema/chain-checkpoint.schema.json` | Breaking changes to the optional signed chain-checkpoint surface. It is not embedded in receipts and does not change format v1; a checkpoint-format change would use a new `checkpointVersion` and its own signing prefix. The Omni bridge is an unversioned non-normative adapter. |
+| **Checkpoint version** (`checkpointVersion: 1`) | checkpoint artefacts; `schema/chain-checkpoint.schema.json`; `vectors/checkpoint-v1/manifest.json` | Breaking changes to the optional signed chain-checkpoint surface. It is not embedded in receipts and does not change format v1; a checkpoint-format change would use a new `checkpointVersion`, its own signing prefix, a new vectors directory/suite or suite version, and updated adapters. |
+| **Rotation version** (`rotationVersion: 1`) | rotation statements; `schema/key-rotation.schema.json` | Breaking changes to the separate signed key-rotation surface. A rotation-format change would use a new `rotationVersion`, signing prefix and schema; receipts are unaffected. No conformance vectors exist yet. |
+| **Revocation version** (`revocationVersion: 1`) | revocation lists; `schema/revocation-list.schema.json` | Breaking changes to the separate signed revocation-list surface. A revocation-format change would use a new `revocationVersion`, signing prefix and schema; receipts are unaffected. No conformance vectors exist yet. |
+| **Omni bridge** | `src/omni-task.ts` | Unversioned non-normative adapter; not part of format v1 and not covered by conformance vectors. |
 | **Schema version** (draft 2020-12, format-versioned files) | `schema/*.schema.json` | The schemas describe v1 structure. They are tooling aids, not the normative validator. |
 
 ### Format v1 is frozen
@@ -87,13 +94,19 @@ New **optional** features may be added to v1 only when all of the following hold
 
 Additive features adopted so far: the **portable proof bundle** (`bundleVersion: 1`, separate
 container, not embedded in a receipt), the **conformance suite/schemas**, **replay/freshness
-helpers** (verifier policy; they do not change receipt verification), and (0.3.0) **signed chain
+helpers** (verifier policy; they do not change receipt verification), (0.3.0) **signed chain
 checkpoints** (`checkpointVersion: 1`, a separate artefact with its own message prefix and error
 codes) and the **independent Node/OpenSSL conformance implementation** and **Omni task-export
-bridge** (tooling, not wire format). The receipt error vocabulary in SPEC §6.3 is closed for the
-receipt verifier; bundle, checkpoint and replay/freshness helpers use their own documented codes
-so that the receipt vocabulary does not grow silently. Passing the receipt-v1 vectors does not
-cover the checkpoint surface or the Omni bridge.
+bridge** (tooling, not wire format), and (0.4.0) the **checkpoint-v1 conformance suite**, **signed
+key-rotation statements** (`rotationVersion: 1`), **signed revocation lists**
+(`revocationVersion: 1`) and the **lifecycle/anchoring CLI integration** (separate artefacts with
+their own message prefixes and error codes; tooling for the suite/CLI). The receipt error
+vocabulary in SPEC §6.3 is closed for the receipt verifier; bundle, checkpoint, rotation,
+revocation and replay/freshness helpers use their own documented codes so that the receipt
+vocabulary does not grow silently. Passing the receipt-v1 vectors does not cover the checkpoint
+surface, rotation or revocation; passing checkpoint-v1 does not cover rotation or revocation.
+Rotation and revocation currently have unit tests + schemas only, no committed vectors and no
+independent implementation.
 
 ### Deprecation
 
@@ -149,25 +162,35 @@ level Ln, an implementation must pass every case tagged with L1, L2, …, Ln.
 
 "Passes the suite" with no level stated means every case in the suite passed (in practice
 equivalent to L5 when all levels are tagged). The reference CLI prints cumulative level results.
+Levels L1–L5 apply to the **receipt-v1** suite only; the **checkpoint-v1** suite
+(`omni-receipt-checkpoint-conformance` 1.0.0, 50 cases) is untagged and has no levels yet —
+"passes Omni Receipt checkpoint-v1 test vectors" means all 50 cases passed under its documented
+pass criteria. The two claims are independent: receipt-v1 does not cover checkpoints, and
+checkpoint-v1 does not cover receipts. Neither suite covers key rotation or revocation in 0.4.0.
 
 What the levels do **not** mean: they do not cover key management, replay/freshness policy,
-storage, revocation, discovery, privacy, side channels, resource limits, or the truth of what an
-issuer claims. L5 is an interoperability check for canonical issuing, not a judgement that the
-implementation's signing environment is secure. Do not advertise a level as a security rating.
+storage, revocation, rotation, discovery, privacy, side channels, resource limits, or the truth of
+what an issuer claims. L5 is an interoperability check for canonical issuing, not a judgement
+that the implementation's signing environment is secure. Do not advertise a level as a security
+rating.
 
 ### Self-certification against the vectors
 
 An independent implementation can self-certify without contacting this project:
 
-1. Run the committed suite with the documented pass criteria (reuse
-   `runConformanceVectors` with an `implementation` adapter, or write a runner from the vectors
-   README). Do not modify fixtures or expectations.
-2. Record which suite name/version, commit/package version and pass criteria were used, and the
-   per-level results. State any cases you skipped — a skipped case means no claim for that level.
-   In this repository, `node src/cli.ts conformance` (reference WebCrypto library) and
-   `node src/cli.ts conformance --implementation openssl` (independent Node/OpenSSL verifier in
-   `tools/openssl-verifier.ts`) both run the same suite; both are same-author. Third-party
-   results should name the implementation, language, author/organisation and adapter.
+1. Run the committed suite(s) with the documented pass criteria (reuse `runConformanceVectors`
+   and `runCheckpointConformanceVectors` — or `runAllConformanceSuites` — with an
+   `implementation` adapter, or write a runner from the vectors READMEs). Do not modify fixtures
+   or expectations.
+2. Record which suite name(s)/version(s), commit/package version and pass criteria were used,
+   and the per-level results for receipt-v1. State any cases you skipped — a skipped case means
+   no claim for that level, and a suite you did not run is not claimed. In this repository,
+   `node src/cli.ts conformance` runs both suites with the reference WebCrypto library and
+   `node src/cli.ts conformance --implementation openssl` runs both through the independent
+   Node/OpenSSL verifier in `tools/openssl-verifier.ts` (see `--suite receipt-v1|checkpoint-v1`);
+   both are same-author. Rotation and revocation have no committed vectors in 0.4.0, so no
+   conformance claim can be made about them. Third-party results should name the implementation,
+   language, author/organisation and adapter.
 3. Publish the runner/adaptor so others can reproduce the result, and report your implementation
    in an issue/PR if you want it listed. Listing is informational, not an endorsement or audit.
 4. Fix disagreements by discussing the spec/vector in public; do not fork the suite for a claim.
