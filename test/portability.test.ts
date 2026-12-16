@@ -44,9 +44,9 @@ test('library sources are browser-safe: only the CLI may import node:* or touch 
   assert.equal(/export\s+\*\s+from\s+['"]\.\/cli/.test(indexText), false);
 });
 
-test('package metadata: zero dependencies, 0.2.0, CLI bin, published files and scripts', () => {
+test('package metadata: zero dependencies, 0.3.0, CLI bin, published files and scripts', () => {
   assert.equal(pkg.name, 'omni-receipt');
-  assert.equal(pkg.version, '0.2.0');
+  assert.equal(pkg.version, '0.3.0');
   assert.equal(pkg.type, 'module');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined, 'zero runtime dependencies');
@@ -70,6 +70,7 @@ test('ecosystem documents and machine-readable assets are present', () => {
   for (const path of [
     'GOVERNANCE.md', 'CONTRIBUTING.md', 'ROADMAP.md', 'CHANGELOG.md', 'SECURITY.md', 'SPEC.md', 'README.md',
     'schema/receipt.schema.json', 'schema/approval-attestation.schema.json', 'schema/receipt-bundle.schema.json',
+    'schema/chain-checkpoint.schema.json', 'tools/openssl-verifier.ts', 'tools/README.md',
     'vectors/receipt-v1/README.md', 'vectors/receipt-v1/manifest.json',
     'vectors/receipt-v1/keys/test-issuer-key.public.json', 'vectors/receipt-v1/keys/test-issuer-key.private.json',
     'vectors/receipt-v1/keys/test-approver-key.public.json', 'vectors/receipt-v1/keys/test-other-key.public.json',

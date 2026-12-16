@@ -11,11 +11,13 @@
  * I/O error or unexpected internal error.
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   approvalDigest,
+  bundleFromOmniTaskExport,
   generateKeyPair,
+  keyIdFromPublicKeyJwk,
   receiptDigest,
   runConformanceVectors,
   verifyReceipt,
@@ -23,9 +25,9 @@ import {
   verifyReceiptChain,
 } from './index.ts';
 import type {
-  ApprovalPayload, ConformanceManifest, ConformanceReport, PublicKeyJwk, Receipt,
-  VerifyReceiptBundleOptions, VerifyReceiptBundleResult, VerifyReceiptChainOptions, VerifyReceiptChainResult,
-  VerifyReceiptOptions, VerifyReceiptResult,
+  ApprovalPayload, ConformanceImplementation, ConformanceManifest, ConformanceReport, OmniTaskBridgeResult,
+  PrivateKeyJwk, PublicKeyJwk, Receipt, VerifyReceiptBundleOptions, VerifyReceiptBundleResult,
+  VerifyReceiptChainOptions, VerifyReceiptChainResult, VerifyReceiptOptions, VerifyReceiptResult,
 } from './index.ts';
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -80,9 +82,23 @@ COMMANDS
   digest <receipt.json>
       Print the canonical SHA-256 digest of the receipt body.
 
-  conformance [--vectors DIR] [--json]
+  conformance [--vectors DIR] [--implementation reference|openssl] [--json]
       Run the committed OMNI-receipt v1 conformance vector suite (default:
-      vectors/receipt-v1 next to this package). Exits 1 on any case mismatch.
+      vectors/receipt-v1 next to this package). --implementation openssl runs the
+      independent Node/OpenSSL (node:crypto) implementation in tools/. Exits 1
+      on any case mismatch.
+
+  from-omni-task <export.json> --issuer-key <private.jwk.json>
+         [--issuer-key-id ID] [--issuer-name NAME]
+         [--approver-key <private.jwk.json>] [--approver-key-id ID]
+         [--approver-name NAME] [--approver-id ID] [--out <bundle.json>]
+         [--now <iso-time>] [--json]
+      Bridge an Omni omni.task.v1 export to a receipt bundle: one receipt per
+      settled step (done/failed/skipped), approval attestations co-signed from
+      exported approved Approval records when --approver-key is supplied.
+      Writes the bundle to --out and prints a summary; never prints key material.
+      This is a bulk-import adapter, not an Omni-issued receipt: Omni did not
+      sign at approval time. Read the caveats in the README first.
 
 GLOBAL
   --help, -h     Show this help (or command help: omni-receipt <command> --help)
@@ -134,6 +150,34 @@ Keys embedded in a bundle are self-declared. Pass the public keys you actually p
 bundle is only checked for internal consistency and reported trusted: false.
 --require-trusted makes the command exit 1 unless the bundle is trusted.
 `,
+  'from-omni-task': `USAGE
+  omni-receipt from-omni-task <export.json> --issuer-key <private.jwk.json>
+    [--issuer-key-id ID] [--issuer-name NAME]
+    [--approver-key <private.jwk.json>] [--approver-key-id ID]
+    [--approver-name NAME] [--approver-id ID] --out <bundle.json>
+    [--now <iso-time>] [--json]
+
+Maps an Omni omni.task.v1 export to format-v1 receipts (one per settled step:
+done/failed/skipped) and writes a portable bundle to --out. With --approver-key,
+matching approved Approval records are co-signed into approval attestations.
+
+CAVEAT: Omni did not sign these receipts or approvals at action/approval time.
+The bridge operator's issuer key signs the mapping; the approver key signs the
+derived attestation now. Omni's own audit chain is not verified by this command.
+Private keys are read from the named files, used locally and never printed.
+Exit codes: 0 bridge succeeded; 1 export/options invalid or nothing to bundle;
+2 usage or I/O error.
+`,
+  conformance: `USAGE
+  omni-receipt conformance [--vectors DIR] [--implementation reference|openssl] [--json]
+
+Runs the vector suite in DIR (default: vectors/receipt-v1 of this package) and
+reports per-case pass/fail with a summary by kind and by conformance level.
+--implementation reference (default) uses the browser-safe WebCrypto library;
+--implementation openssl uses the independent Node/OpenSSL (node:crypto) verifier
+in tools/openssl-verifier.ts. Exits 1 on any mismatch, 2 when the suite cannot be
+loaded or is malformed or the implementation name is unknown.
+`,
   inspect: `USAGE
   omni-receipt inspect <receipt.json> [--json]
 
@@ -143,13 +187,6 @@ Reads a receipt and prints its fields and canonical digest. Does not verify sign
   omni-receipt digest <receipt.json>
 
 Prints the canonical SHA-256 digest of the receipt body (receiptDigest).
-`,
-  conformance: `USAGE
-  omni-receipt conformance [--vectors DIR] [--json]
-
-Runs the vector suite in DIR (default: vectors/receipt-v1 of this package) and
-reports per-case pass/fail with a summary by kind and by conformance level.
-Exits 1 on any mismatch, 2 when the suite cannot be loaded or is malformed.
 `,
 };
 
@@ -268,6 +305,42 @@ function loadPublicKeyFile(path: string, label: string): LoadedPublicKey {
   if (hasOwn(jwk, 'd')) throw new CliError(`${label} "${path}" contains private key material ("d"); only public keys are accepted here`, 2);
   const keyId = typeof parsed.keyId === 'string' && parsed.keyId.length > 0 ? parsed.keyId : undefined;
   return { jwk: jwk as unknown as PublicKeyJwk, ...(keyId !== undefined ? { keyId } : {}) };
+}
+
+interface LoadedPrivateKey {
+  jwk: PrivateKeyJwk;
+  keyId?: string;
+}
+
+/**
+ * Load a private P-256 JWK from a raw JWK or a keygen-style wrapper. Public key
+ * files are refused. Error messages contain the path and a generic reason only;
+ * key material is never echoed.
+ */
+function loadPrivateKeyFile(path: string, label: string): LoadedPrivateKey {
+  const parsed = readJsonFile(path, label);
+  if (!isRecord(parsed)) throw new CliError(`${label} "${path}" must contain a JSON object`, 2);
+  let jwk: unknown;
+  if (isRecord(parsed.privateKeyJwk)) {
+    jwk = parsed.privateKeyJwk;
+  } else if (typeof parsed.kty === 'string') {
+    jwk = parsed;
+  } else if (isRecord(parsed.publicKeyJwk)) {
+    throw new CliError(`${label} "${path}" is a public key file; a private key file is required`, 2);
+  } else {
+    throw new CliError(`${label} "${path}" is not a private key file (expected a private JWK or { "privateKeyJwk": ... })`, 2);
+  }
+  if (!isRecord(jwk) || jwk.kty !== 'EC' || jwk.crv !== 'P-256' || typeof jwk.d !== 'string' || jwk.d.length === 0
+    || typeof jwk.x !== 'string' || typeof jwk.y !== 'string') {
+    throw new CliError(`${label} "${path}" is not a P-256 EC private JWK`, 2);
+  }
+  const keyId = typeof parsed.keyId === 'string' && parsed.keyId.length > 0 ? parsed.keyId : undefined;
+  return { jwk: jwk as unknown as PrivateKeyJwk, ...(keyId !== undefined ? { keyId } : {}) };
+}
+
+/** Essential public part of a validated P-256 private JWK (no `d`). */
+function publicJwkOf(privateKeyJwk: PrivateKeyJwk): PublicKeyJwk {
+  return { kty: 'EC', crv: 'P-256', x: privateKeyJwk.x, y: privateKeyJwk.y };
 }
 
 function parseNowArg(value: string | undefined): string | undefined {
@@ -633,21 +706,124 @@ function printConformanceReport(report: ConformanceReport): void {
 
 async function cmdConformance(parsed: ParsedArgs): Promise<number> {
   if (parsed.positionals.length > 0) throw usageError('conformance takes no positional arguments');
+  const implementationName = single(parsed, 'implementation') ?? 'reference';
+  if (implementationName !== 'reference' && implementationName !== 'openssl') {
+    throw usageError('--implementation must be reference or openssl');
+  }
   const dirArg = single(parsed, 'vectors');
   const dir = dirArg !== undefined ? resolve(process.cwd(), dirArg) : fileURLToPath(new URL('../vectors/receipt-v1', import.meta.url));
   const loaded = loadVectorsDir(dir);
+  let implementation: ConformanceImplementation | undefined;
+  if (implementationName === 'openssl') {
+    try {
+      const module = await import('../tools/openssl-verifier.ts');
+      implementation = module.opensslConformanceImplementation;
+    } catch (error) {
+      throw new CliError(`cannot load the openssl implementation: ${errorText(error)}`, 2);
+    }
+  }
   let report: ConformanceReport;
   try {
-    report = await runConformanceVectors({
-      manifest: loaded.manifest as ConformanceManifest,
-      files: loaded.files,
-    });
+    report = await runConformanceVectors(
+      { manifest: loaded.manifest as ConformanceManifest, files: loaded.files },
+      implementation !== undefined ? { implementation } : {},
+    );
   } catch (error) {
     throw new CliError(`cannot run the conformance suite in "${dir}": ${errorText(error)}`, 2);
   }
   if (parsed.flags.has('json')) printJson(report);
-  else printConformanceReport(report);
+  else {
+    process.stdout.write(`implementation: ${implementationName}\n`);
+    printConformanceReport(report);
+  }
   return report.ok ? 0 : 1;
+}
+
+// ---------------------------------------------------------------------------
+// from-omni-task (Omni omni.task.v1 export -> receipt bundle)
+// ---------------------------------------------------------------------------
+
+function printOmniBridgeErrors(result: OmniTaskBridgeResult): void {
+  process.stdout.write(`omni-task bridge: FAILED\n`);
+  for (const issue of result.errors) {
+    process.stdout.write(`  error ${issue.code}${issue.path !== undefined ? ` at ${issue.path}` : ''}: ${issue.message}\n`);
+  }
+}
+
+function printOmniBridgeSummary(result: OmniTaskBridgeResult, outPath: string): void {
+  const summary = result.summary;
+  process.stdout.write('omni-task bridge: OK\n');
+  if (summary !== null) {
+    process.stdout.write(`task: ${summary.taskId}${summary.taskStatus !== undefined ? ` (${summary.taskStatus})` : ''}\n`);
+    process.stdout.write(`receipts: ${summary.receiptCount} issued, ${summary.skippedCount} step(s) skipped\n`);
+    process.stdout.write(`approvals: ${summary.approvalsMatched} matched, ${summary.approvalsAttested} co-signed into attestations\n`);
+  }
+  process.stdout.write(`bundle: ${outPath}\n`);
+  for (const skipped of result.skipped) {
+    process.stdout.write(`  skipped step[${skipped.index}] ${skipped.stepId} (${skipped.status}): ${skipped.reason}\n`);
+  }
+  for (const warning of result.warnings) {
+    process.stdout.write(`  warning ${warning.code}${warning.path !== undefined ? ` at ${warning.path}` : ''}: ${warning.message}\n`);
+  }
+  process.stdout.write('note: receipts/approvals are CO-SIGNED by this bridge from the export record; Omni did not sign them at action/approval time. Verify the bundle with pinned keys.\n');
+}
+
+async function cmdFromOmniTask(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 1) throw usageError('from-omni-task requires exactly one Omni task export file');
+  const issuerPath = single(parsed, 'issuer-key');
+  if (issuerPath === undefined) throw usageError('from-omni-task requires --issuer-key <private.jwk.json>');
+  const outArg = single(parsed, 'out');
+  if (outArg === undefined) throw usageError('from-omni-task requires --out <bundle.json>');
+  const exportValue = readJsonFile(parsed.positionals[0] as string, 'Omni task export');
+  const issuer = loadPrivateKeyFile(issuerPath, 'issuer key');
+  const approverPath = single(parsed, 'approver-key');
+  const approver = approverPath !== undefined ? loadPrivateKeyFile(approverPath, 'approver key') : undefined;
+
+  const issuerKeyId = single(parsed, 'issuer-key-id') ?? issuer.keyId ?? keyIdFromPublicKeyJwk(publicJwkOf(issuer.jwk));
+  const approverKeyId = approver !== undefined
+    ? single(parsed, 'approver-key-id') ?? approver.keyId ?? keyIdFromPublicKeyJwk(publicJwkOf(approver.jwk))
+    : undefined;
+  const issuerName = single(parsed, 'issuer-name');
+  const approverName = single(parsed, 'approver-name');
+  const approverId = single(parsed, 'approver-id');
+  const now = parseNowArg(single(parsed, 'now'));
+
+  const result = await bundleFromOmniTaskExport(exportValue, {
+    privateKeyJwk: issuer.jwk,
+    issuerKeyId,
+    ...(issuerName !== undefined ? { issuer: { name: issuerName } } : {}),
+    ...(approver !== undefined ? { approverPrivateKeyJwk: approver.jwk } : {}),
+    ...(approverKeyId !== undefined ? { approverKeyId } : {}),
+    ...(approverName !== undefined ? { approverName } : {}),
+    ...(approverId !== undefined ? { approverId } : {}),
+    ...(now !== undefined ? { now } : {}),
+  });
+
+  const outPath = resolve(process.cwd(), outArg);
+  if (!result.ok || result.bundle === undefined) {
+    if (parsed.flags.has('json')) printJson(result);
+    else printOmniBridgeErrors(result);
+    return 1;
+  }
+  try {
+    mkdirSync(dirname(outPath), { recursive: true });
+    writeFileSync(outPath, `${JSON.stringify(result.bundle, null, 2)}\n`, { mode: 0o644 });
+  } catch (error) {
+    throw new CliError(`cannot write bundle "${outPath}": ${errorText(error)}`, 2);
+  }
+  if (parsed.flags.has('json')) {
+    printJson({
+      ok: true,
+      out: outPath,
+      summary: result.summary,
+      skipped: result.skipped,
+      warnings: result.warnings,
+      errors: result.errors,
+    });
+  } else {
+    printOmniBridgeSummary(result, outPath);
+  }
+  return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -700,7 +876,13 @@ async function dispatch(command: string, args: string[]): Promise<number> {
     case 'digest':
       return cmdDigest(parseArgs(args, {}));
     case 'conformance':
-      return cmdConformance(parseArgs(args, { value: ['vectors'], flags: ['json'] }));
+      return cmdConformance(parseArgs(args, { value: ['vectors', 'implementation'], flags: ['json'] }));
+    case 'from-omni-task':
+      return cmdFromOmniTask(parseArgs(args, {
+        value: ['issuer-key', 'issuer-key-id', 'issuer-name', 'approver-key', 'approver-key-id', 'approver-name', 'approver-id', 'out', 'now'],
+        flags: ['json'],
+        aliases: ALIASES,
+      }));
     default:
       throw usageError(`unknown command "${command}" (run omni-receipt --help)`);
   }

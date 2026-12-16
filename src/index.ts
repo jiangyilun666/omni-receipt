@@ -51,6 +51,30 @@ export type { IssueReceiptInput, OutcomeInput } from './receipt.ts';
 export * from './bundle.ts';
 
 export {
+  CHECKPOINT_SIGNATURE_PREFIX,
+  CHECKPOINT_VERSION,
+  checkpointDigest,
+  checkpointSigningMessage,
+  createChainCheckpoint,
+  validateChainCheckpoint,
+  verifyChainAgainstCheckpoint,
+  verifyChainCheckpoint,
+} from './checkpoint.ts';
+export type {
+  ChainCheckpoint,
+  CheckpointBody,
+  CheckpointChecks,
+  CheckpointErrorCode,
+  CheckpointIssue,
+  CheckpointSigner,
+  CreateChainCheckpointInput,
+  VerifyChainAgainstCheckpointOptions,
+  VerifyChainAgainstCheckpointResult,
+  VerifyCheckpointOptions,
+  VerifyCheckpointResult,
+} from './checkpoint.ts';
+
+export {
   DEFAULT_REPLAY_KEY_PREFIX,
   checkFreshness,
   createReplayGuard,
@@ -70,6 +94,22 @@ export type {
   ReplayIssue,
   ReplayStore,
 } from './replay.ts';
+
+export {
+  OMNI_BRIDGE_APPROVAL_TTL_MS,
+  OMNI_TASK_SCHEMA,
+  bundleFromOmniTaskExport,
+  receiptsFromOmniTaskExport,
+  validateOmniTaskExport,
+} from './omni-task.ts';
+export type {
+  OmniBridgeErrorCode,
+  OmniBridgeIssue,
+  OmniBridgeSkippedStep,
+  OmniTaskBridgeOptions,
+  OmniTaskBridgeResult,
+  OmniTaskBridgeSummary,
+} from './omni-task.ts';
 
 export {
   CONFORMANCE_LEVELS,

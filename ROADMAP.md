@@ -1,8 +1,36 @@
 # Roadmap — Agent Action Receipts track
 
 This is an honest backlog, not a promise or a release schedule. `omni-receipt` is a proposed
-primitive; the goal of 0.2 is to make the **rules** of the track concrete and checkable, not to
-claim that the track is settled. Anything not listed under "Done in 0.2.0" is not done.
+primitive; the goal of 0.2 was to make the **rules** of the track concrete and checkable, and of
+0.3 to add **evidence** (a second implementation path, signed chain checkpoints, an Omni export
+adapter) without claiming that the track is settled. Anything not listed under "Done" is not
+done; same-author work is not a third-party audit.
+
+## Done in 0.3.0 (2026-12-16)
+
+- **Independent Node/OpenSSL conformance implementation** (`tools/openssl-verifier.ts`): a second
+  format-v1 implementation with its own canonical JSON, SHA-256 (`node:crypto`), ES256 verify/sign
+  and receipt/approval/chain/bundle/issuance logic, in the adapter contract. CLI
+  `conformance --implementation reference|openssl`; tests run all 80 vectors through both and
+  compare them directly on every fixture. **Same-author cross-crypto-stack evidence — not a
+  third-party implementation, clean-room implementation, audit or security review.**
+- **Signed chain checkpoints** (`src/checkpoint.ts`, `checkpointVersion: 1`,
+  `schema/chain-checkpoint.schema.json`): `createChainCheckpoint`, `verifyChainCheckpoint`,
+  `verifyChainAgainstCheckpoint`. A *trusted* checkpoint (pinned signer key, trusted delivery
+  channel) detects chain truncation before the checkpointed seq (`chain-behind-checkpoint`) and
+  forks/rewritten history at that seq (`checkpoint-fork`); receipts after the checkpointed seq are
+  allowed. Separate artefact, not in the receipt-v1 suite; unit-tested (10 tests). No transparency
+  log, witness, trusted timestamp or distribution channel is added.
+- **Omni task-export bridge** (`src/omni-task.ts`, CLI `from-omni-task`): maps an `omni.task.v1`
+  export (task, optional approvals/audit) to chained format-v1 receipts and a bundle, skipping
+  unsettled steps, and **co-signs** approval attestations from exported approved records when an
+  approver key is supplied. **Omni did not sign at action/approval time**; the adapter is
+  non-normative, does not verify Omni's audit chain, and derives approval expiry
+  (`max(approvedAt + 1h, startedAt + 1h)`) because Omni stores none. README and SPEC §17 state
+  this prominently.
+- **Tests/docs/schema:** 102 tests (`node --test`), `tools/README.md`, SPEC §16–§18, README
+  "Using Omni task exports", GOVERNANCE/CHANGELOG/SECURITY updates. Format v1, the 80-case
+  conformance suite and its fixtures are unchanged from 0.2.0.
 
 ## Done in 0.2.0 (2026-12-16)
 
@@ -44,10 +72,13 @@ unless explicitly noted.
 
 ### Interoperability and review
 
-- **Independent implementations.** Only the reference implementation exists in this repository.
-  At least one clean-room implementation in another language (Python, Go, Rust, Java/Kotlin) that
-  runs the committed suite and reports levels would be a meaningful validation of the spec.
-  Status: not yet. The suite and runner adapter are ready for it.
+- **Independent implementations.** This repository now has two implementation paths (the
+  reference browser-safe WebCrypto library and the independent Node/OpenSSL verifier in `tools/`),
+  but they share an author and a project: this is cross-crypto-stack evidence, not third-party
+  independence. At least one clean-room implementation by a different author in another language
+  (Python, Go, Rust, Java/Kotlin) that runs the committed suite and reports levels would be a
+  meaningful validation of the spec. Status: not yet. The suite and runner adapter are ready for
+  it, and `tools/README.md` invites it.
 - **Independent security review.** The crypto construction (sign-the-digest-string, WebCrypto
   ES256, IEEE-P1363), canonicalization, parser robustness and CLI key handling have **not** been
   audited. A public review or funded audit is not arranged. Status: not yet.
@@ -75,10 +106,14 @@ unless explicitly noted.
 
 ### Evidence quality
 
-- **Transparency / anchoring.** `auditAnchor` is only a signed hash supplied by the issuer. There
-  is no transparency log, witness, timestamp authority or audit-system recipe defining what the
-  anchor commits to or how a third party checks it. Chains prevent quiet edits of the presented
-  sequence, not omission or forks. Status: open design question.
+- **Transparency / anchoring.** 0.3.0 adds **signed chain checkpoints** (`checkpointVersion: 1`,
+  SPEC §16): a trusted checkpoint (pinned signer key, trusted delivery channel) detects truncation
+  before its seq and forks at its seq. `auditAnchor` is still only a signed hash supplied by the
+  issuer. There is still **no transparency log, witness, timestamp authority, checkpoint
+  distribution/publication channel or audit-system recipe** defining what an anchor commits to or
+  how a third party checks it. A checkpoint signer can sign a fork; checkpoints prevent quiet
+  edits of a presented sequence only up to the checkpointed seq. Status: checkpoint primitive
+  added; transparency/witnessing remains an open design question.
 - **Trusted timestamps.** All times are issuer/approver assertions. `approvedAt <= startedAt <
   expiresAt` is checked from the signed data, and `now` is the verifier's clock; clock skew and
   backdating are policy concerns. No TSA/RFC 3161 or monotonic-clock binding. Status: not designed.
@@ -108,11 +143,12 @@ unless explicitly noted.
   profiles (max ages, trusted-head distribution, replay-store durability, multi-tenant stores),
   and the built-in replay guard is process-local by default. Status: helpers only.
 - **Reference CLI hardening.** `keygen` writes local PEM-free JWK files; it is not an HSM/keychain
-  tool. CLI signing commands for issuing receipts/approvals are intentionally not included yet
-  (issuance cases cover the library); a safe issuing CLI with key-custody guidance is future work.
-  Status: not yet.
-- **Distribution.** npm publication (v0.2.0-preview.1 or later), package signing/provenance and
-  versioned schema/vector identifiers. Lead/publisher step; not done by this repository's 0.2
+  tool. The CLI's only signing command is the bulk-import `from-omni-task` adapter (0.3.0);
+  general CLI commands for issuing arbitrary receipts/approvals are intentionally not included yet
+  (issuance cases cover the library). A safe general issuing CLI with key-custody guidance is
+  future work. Status: not yet.
+- **Distribution.** npm publication (v0.3.0-preview or later), package signing/provenance and
+  versioned schema/vector identifiers. Lead/publisher step; not done by this repository's 0.3
   work alone.
 - **Standardisation venue.** None. Adoption is not claimed. If independent implementers and users
   appear, options include an open specification repository with multiple maintainers; a formal
@@ -121,8 +157,9 @@ unless explicitly noted.
 ## Criteria for a stable v1.0 (proposed, not met)
 
 1. Format v1 spec unchanged since 0.1 with no known wire ambiguities; bug fixes documented.
-2. At least two independent implementations (different languages/authors) pass the committed
-   vectors at L1–L4, with public runners and reproducible results.
+2. At least two independent implementations (different authors, ideally different languages) pass
+   the committed vectors at L1–L4, with public runners and reproducible results. (The 0.3.0
+   same-author Node/OpenSSL path does **not** satisfy this criterion by itself.)
 3. At least one independent security review of the crypto, canonicalization, verification and
    key-handling surfaces, with findings resolved or documented.
 4. A stable, versioned conformance suite and schemas; a clear freeze on suite semantics.

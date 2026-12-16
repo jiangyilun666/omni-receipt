@@ -3,6 +3,82 @@
 All notable changes to `omni-receipt` are recorded here. The format follows the spirit of
 Keep a Changelog; versions are semver. **Format version 1 is frozen** (see `GOVERNANCE.md`).
 
+## [0.3.0] — 2026-12-16
+
+Preview milestone: the "evidence" release for the Agent Action Receipts track. **Wire compatibility:
+format version 1 is unchanged from 0.2.0 and 0.1.0.** Receipts and approval attestations are
+unchanged; the committed receipt-v1 conformance suite is still 80 cases (suite `1.0.0`, fixtures
+and expectations untouched). Still a proposed open primitive — not an adopted standard, not
+audited, no third-party implementation, no production deployment claimed.
+
+### Added
+
+- **Independent Node/OpenSSL conformance implementation** (`tools/openssl-verifier.ts`, Node-only):
+  implements the same `ConformanceImplementation` adapter contract as the reference library with
+  its **own** canonical JSON, SHA-256 (`node:crypto` `createHash`), ES256 verify/sign
+  (`createPublicKey`/`verify`/`sign`, IEEE-P1363) and receipt/approval/chain/bundle/issuance logic;
+  it imports only types from `src/` (erased at runtime; no reference verifier code is called). CLI option
+  `omni-receipt conformance --implementation reference|openssl` (default `reference`; unknown names
+  are exit 2); npm script `conformance:openssl`. New `test/openssl-verifier.test.ts` runs **all 80
+  vectors through both implementations**, asserts the same case-by-case outcomes/levels, compares
+  the two directly on every receipt/approval/chain/bundle fixture (ok flag, error-code set, digest,
+  checked count, first-error placement, trust verdict), and checks the openssl adapter is a
+  separate code path. New `tools/README.md` documents both paths and the claim rules.
+  **Honest framing:** this is same-author cross-crypto-stack evidence, **not** a third-party
+  implementation, clean-room implementation, audit or security review. External implementers are
+  invited to run the suite through the adapter contract.
+- **Signed chain checkpoints (anchoring)**: browser-safe `src/checkpoint.ts` + exports from
+  `src/index.ts` — `createChainCheckpoint()`, `verifyChainCheckpoint()`,
+  `verifyChainAgainstCheckpoint()`, `validateChainCheckpoint()`, `checkpointDigest()`,
+  `checkpointSigningMessage()`, `CHECKPOINT_VERSION`, `CHECKPOINT_SIGNATURE_PREFIX`. Checkpoint
+  (`checkpointVersion: 1`): `chainId`, `seq`, `headDigest`, optional `headReceiptId`, `issuedAt`,
+  `signer { keyId, id?, name? }`, ES256 `signature` over
+  `omni-receipt-v1:checkpoint:<SHA-256(canonical checkpoint body)>`. Pinned signer key is required
+  (fail closed; no "self-consistent but untrusted" mode). `verifyChainAgainstCheckpoint` accepts
+  extra receipts after `checkpoint.seq`, and reports `checkpoint-chain-mismatch`,
+  `chain-behind-checkpoint` and `checkpoint-fork`; `maxAgeMs` is optional verifier freshness
+  policy (`checkpoint-not-yet-valid` / `checkpoint-expired`). Checkpoints are a separate artefact:
+  not embedded in receipts and **not** in the 80-case receipt-v1 suite. Documented threat model:
+  a *trusted* checkpoint (pinned signer key, trusted delivery channel) detects truncation before
+  `seq` and forks at `seq`; no transparency log, witness, trusted timestamp or key distribution
+  is implied. New `schema/chain-checkpoint.schema.json` (draft 2020-12) + structural schema test.
+  New `test/checkpoint.test.ts` (10 tests).
+- **Omni task-export bridge** (non-normative adapter): browser-safe `src/omni-task.ts` + exports —
+  `validateOmniTaskExport()`, `receiptsFromOmniTaskExport()`, `bundleFromOmniTaskExport()`,
+  `OMNI_TASK_SCHEMA`, `OMNI_BRIDGE_APPROVAL_TTL_MS`; CLI
+  `omni-receipt from-omni-task <export.json> --issuer-key <private.jwk.json> [--issuer-key-id ID]
+  [--issuer-name NAME] [--approver-key <private.jwk.json>] [--approver-key-id ID]
+  [--approver-name NAME] [--approver-id ID] --out <bundle.json> [--now <iso-time>] [--json]`.
+  Maps each settled Omni step (`done`/`failed`/`skipped`) to one chained format-v1 receipt
+  (skipping `pending`/`running`/`awaitingApproval` and unknown statuses), derives resource, risk,
+  reversibility, decision, actor, timestamps and `chainId = omni-task:<taskId>`; tolerates missing
+  `approvals`/`audit` and unknown fields; malformed exports return structured errors. When a
+  matching approved `Approval` exists and an approver key is supplied, the bridge **co-signs** an
+  approval attestation from the exported record (derived `approvedAt`, `expiresAt = max(approvedAt
+  + 1h, startedAt + 1h)` since Omni stores no expiry; signed `note` and bundle `note` state the
+  caveat). **Omni did not sign at action/approval time and the bridge is not an Omni-issued
+  receipt**; the adapter does not verify Omni's audit chain. New `test/omni-task.test.ts`
+  (11 tests, including CLI end-to-end with spawnSync and assertions that private key bytes never
+  appear in output or bundle). README "Using Omni task exports" + SPEC §17.
+- **Tests:** 76 → **102** (`node --test`): 10 checkpoint, 4 openssl-verifier, 11 omni-task, 1
+  additional schema test; existing tests updated only for the package version and schema list.
+
+### Changed
+
+- Package version `0.3.0`; description/keywords updated. `src/cli.ts` gains the `from-omni-task`
+  command and the `conformance --implementation` option; human conformance output now prints the
+  implementation name (JSON report shape unchanged).
+- README, SPEC (new §16–§18; §12 updated), GOVERNANCE (two same-author implementation paths,
+  checkpoint versioning, conformance/caveat language), ROADMAP, SECURITY and `tools/README.md`
+  updated to cover the new artefacts and their limits. Schema count: 3 → 4 (adds
+  `chain-checkpoint.schema.json`; receipt/approval/bundle schemas unchanged).
+- `README` test-count claims and CLI/API tables; `vectors/receipt-v1` unchanged (still 80 cases).
+
+### Fixed
+
+- No wire-format or existing verification/issuance behaviour was changed; no bug fixes to
+  receipt/approval/chain/bundle semantics were needed in this release.
+
 ## [0.2.0] — 2026-12-16
 
 Preview milestone: the "framework and rules" release for the Agent Action Receipts track.

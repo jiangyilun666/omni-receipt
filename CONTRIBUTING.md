@@ -29,8 +29,10 @@ non-goals and `ROADMAP.md`. A design note in an issue is welcome before code.
 - **Browser-safe `src/`.** Library modules (everything in `src/` except `src/cli.ts`) must not
   import `node:*` modules, use `Buffer`, `require()` or `process`. Use standard ECMAScript,
   `TextEncoder` and WebCrypto (`globalThis.crypto.subtle`). Only `src/cli.ts` may import
-  `node:fs`, `node:path`, `node:url`, `node:process`, etc. `test/portability.test.ts` enforces
-  this and that relative imports end in `.ts`.
+  `node:fs`, `node:path`, `node:url`, `node:process`, etc. Node-only test/tool files may use other
+  built-ins: `tools/openssl-verifier.ts` uses `node:crypto` for the independent conformance
+  implementation and must not be imported from `src/`. `test/portability.test.ts` enforces the
+  `src/` rules and that relative imports end in `.ts`.
 - **Native TypeScript on Node.** Relative imports use the `.ts` extension; use `import type` for
   type-only imports; keep `src/` usable under TypeScript `strict`. No build step, no bundler.
 - **No network and no silent state.** The library performs no I/O; the CLI only reads/writes files
@@ -41,7 +43,9 @@ non-goals and `ROADMAP.md`. A design note in an issue is welcome before code.
   fixed **test-only** keys and must stay marked `testOnly`; `keygen` prints only paths; public-key
   arguments reject private material; bundles reject a private `d` member.
 - **Keep tests green at every commit.** `node --test` from the repository root; the conformance
-  CLI must also stay green (`node src/cli.ts conformance`). If you have TypeScript available, a
+  CLI must also stay green with both implementations (`node src/cli.ts conformance` and
+  `node src/cli.ts conformance --implementation openssl`). Changes to verification logic should
+  be reflected in both paths where they apply to format v1, or the discrepancy explained. If you have TypeScript available, a
   strict check with the repo's `tsconfig.json` is welcome but not required in CI (the project has
   no dev dependencies, so CI runs only `node --test` on Node 24 with type stripping).
 
@@ -98,7 +102,8 @@ private-key leakage through the CLI, and dependencies on external services.
 
 ```bash
 node --test                                  # all tests (Node >= 22.18 / 24, no install)
-node src/cli.ts conformance                  # run the committed conformance suite
+node src/cli.ts conformance                  # committed conformance suite (reference WebCrypto)
+node src/cli.ts conformance --implementation openssl   # same suite via the independent node:crypto verifier
 node src/cli.ts --help                       # CLI usage and exit codes
 node tools/generate-vectors.ts               # regenerate vectors/ (review the diff!)
 # Optional strict type-check with a locally available TypeScript 5.x and @types/node:

@@ -20,9 +20,9 @@ function schemaForFixture(path: string): string {
   throw new Error(`no schema mapping for ${path}`);
 }
 
-test('schema files are valid draft 2020-12 JSON and cover the three wire objects', () => {
+test('schema files are valid draft 2020-12 JSON and cover the wire objects and the checkpoint artefact', () => {
   assert.deepEqual(Object.keys(schemas).sort(), [
-    'approval-attestation.schema.json', 'receipt-bundle.schema.json', 'receipt.schema.json',
+    'approval-attestation.schema.json', 'chain-checkpoint.schema.json', 'receipt-bundle.schema.json', 'receipt.schema.json',
   ]);
   for (const [name, schema] of Object.entries(schemas)) {
     assert.equal(typeof schema, 'object', name);
@@ -150,4 +150,57 @@ test('schemas allow extra members for forward compatibility (SPEC §2), inside a
   bundle.futureField = 'ok';
   bundle.keys.futureField = 'ok';
   assert.deepEqual(validateSchema(bundle, 'receipt-bundle.schema.json', context), []);
+});
+
+test('chain-checkpoint schema describes checkpointVersion 1 and rejects bad shape/version/pattern (structural only)', () => {
+  const valid = {
+    checkpointVersion: 1,
+    chainId: 'chain-a',
+    seq: 3,
+    headDigest: 'a'.repeat(64),
+    headReceiptId: 'rcpt-3',
+    issuedAt: '2026-12-16T10:01:00.000Z',
+    signer: { keyId: 'checkpoint-signer', id: 'checkpoint-service', name: 'Checkpoint service' },
+    signature: { alg: 'ES256', value: 'A'.repeat(86) },
+  };
+  assert.deepEqual(validateSchema(valid, 'chain-checkpoint.schema.json', context), []);
+
+  const missingSigner = clone(valid) as Record<string, any>;
+  delete missingSigner.signer;
+  assert.ok(validateSchema(missingSigner, 'chain-checkpoint.schema.json', context).some((error) => /missing required property "signer"/.test(error)));
+
+  const badVersion = clone(valid) as Record<string, any>;
+  badVersion.checkpointVersion = 2;
+  assert.ok(validateSchema(badVersion, 'chain-checkpoint.schema.json', context).some((error) => /expected const 1/.test(error)));
+
+  const badSeq = clone(valid) as Record<string, any>;
+  badSeq.seq = 0;
+  assert.ok(validateSchema(badSeq, 'chain-checkpoint.schema.json', context).some((error) => /below minimum 1/.test(error)));
+
+  const badDigest = clone(valid) as Record<string, any>;
+  badDigest.headDigest = 'not-a-digest';
+  assert.ok(validateSchema(badDigest, 'chain-checkpoint.schema.json', context).some((error) => /does not match pattern/.test(error)));
+
+  const badTimestamp = clone(valid) as Record<string, any>;
+  badTimestamp.issuedAt = '2026-12-16 10:01:00';
+  assert.ok(validateSchema(badTimestamp, 'chain-checkpoint.schema.json', context).some((error) => /does not match pattern/.test(error)));
+
+  const badSigner = clone(valid) as Record<string, any>;
+  delete badSigner.signer.keyId;
+  assert.ok(validateSchema(badSigner, 'chain-checkpoint.schema.json', context).some((error) => /missing required property "keyId"/.test(error)));
+
+  const badSignature = clone(valid) as Record<string, any>;
+  badSignature.signature.alg = 'ES384';
+  assert.ok(validateSchema(badSignature, 'chain-checkpoint.schema.json', context).length > 0);
+
+  // Extra members are allowed (forward compatibility, SPEC §2).
+  const extra = clone(valid) as Record<string, any>;
+  extra.futureField = { anything: [1, 2, 3] };
+  extra.signer.futureField = 'x';
+  assert.deepEqual(validateSchema(extra, 'chain-checkpoint.schema.json', context), []);
+
+  // The schema is structural: a checkpoint with a plausible shape but an arbitrary signature passes.
+  const bogusSignature = clone(valid) as Record<string, any>;
+  bogusSignature.signature.value = 'B'.repeat(86);
+  assert.deepEqual(validateSchema(bogusSignature, 'chain-checkpoint.schema.json', context), []);
 });

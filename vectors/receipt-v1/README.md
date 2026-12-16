@@ -73,6 +73,14 @@ argument (`canonicalJson`, `fingerprint`, `verifyReceipt`, `verifyApproval`,
 `verifyReceiptChain`, `verifyReceiptBundle`, and optionally `issueReceipt` /
 `issueApprovalAttestation`).
 
+Two implementation paths in this repository pass the committed suite: the reference browser-safe
+WebCrypto library and the independent Node/OpenSSL (`node:crypto`) implementation in
+`tools/openssl-verifier.ts` (CLI: `omni-receipt conformance --implementation openssl`). Both are
+same-author work: this is cross-crypto-stack evidence, not a third-party implementation or audit.
+External implementers are invited to run the suite and report their results (see `tools/README.md`
+and `GOVERNANCE.md`). Signed chain checkpoints and the Omni task-export bridge are separate
+artefacts and are **not** part of this 80-case suite.
+
 ## Manifest format
 
 ```jsonc

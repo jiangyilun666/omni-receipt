@@ -18,13 +18,21 @@ deliberately modest about what this project is and is not.
   not by itself prevent lock-in: integrations, tooling, trust anchors and distribution still
   matter, and only adoption can decide whether it becomes a shared format rather than one
   project's proposal.
-- **The reference implementation is one implementation.** `omni-receipt` (this package) is the
-  reference, but its authors are not the authority on what is correct: `SPEC.md` and the committed
-  test vectors are. Other independent implementations are wanted; independent security review is
-  still missing (see `ROADMAP.md`).
-- **Version 0.2.0 is an unaudited preview.** The format version is 1; the package version is
-  0.2.0. API details may still change before 1.0, but breaking changes to the v1 wire format are
-  handled by the versioning policy below, not by silently editing v1.
+- **Two implementation paths live in this repository — both same-author.** `omni-receipt` (this
+  package) is the reference; since 0.3.0 the repository also contains an independent
+  Node/OpenSSL (`node:crypto`) conformance implementation in `tools/openssl-verifier.ts` with its
+  own canonical JSON, SHA-256, ECDSA and verification code. Both pass the same 80-case suite.
+  They share an author and a project, so this is **cross-crypto-stack, cross-code-path evidence**,
+  not an independent third-party implementation, clean-room implementation or audit. A shared
+  misreading of the spec would not be caught. The authors are not the authority on what is
+  correct: `SPEC.md` and the committed test vectors are. Third-party implementations, independent
+  security review, an external audit and transparency logs are still missing (see `ROADMAP.md`).
+- **Version 0.3.0 is an unaudited preview.** The format version is 1; the package version is
+  0.3.0. API details may still change before 1.0, but breaking changes to the v1 wire format are
+  handled by the versioning policy below, not by silently editing v1. Checkpoints
+  (`checkpointVersion: 1`) and the Omni task-export bridge are separate artefacts/adapter, not
+  part of the frozen v1 receipt wire format; the bridge is non-normative and has no conformance
+  vectors.
 
 ## Versioning
 
@@ -34,7 +42,8 @@ There are four version numbers. They move independently:
 | --- | --- | --- |
 | **Format version** (`version: 1`, `bundleVersion: 1`, signing prefixes `omni-receipt-v1:*`, `formatVersion` in the manifest) | wire data and SPEC | Breaking changes to canonicalization, signing, field semantics or verification rules. **v1 is frozen.** |
 | **Suite version** (`suiteVersion`, e.g. `1.0.0`) | `vectors/receipt-v1/manifest.json` | Additions or corrections to the test vectors for format v1. Changing expectations or adding cases bumps it; it never changes format v1 semantics by itself. |
-| **Package version** (semver, `0.2.0`, later `1.0.0`) | `package.json` | The reference library, CLI, helper APIs, schemas and docs. Additive APIs/features bump minor (pre-1.0), fixes bump patch. |
+| **Package version** (semver, `0.3.0`, later `1.0.0`) | `package.json` | The reference library, CLI, helper APIs, schemas and docs. Additive APIs/features bump minor (pre-1.0), fixes bump patch. |
+| **Checkpoint version** (`checkpointVersion: 1`) | checkpoint artefacts; `schema/chain-checkpoint.schema.json` | Breaking changes to the optional signed chain-checkpoint surface. It is not embedded in receipts and does not change format v1; a checkpoint-format change would use a new `checkpointVersion` and its own signing prefix. The Omni bridge is an unversioned non-normative adapter. |
 | **Schema version** (draft 2020-12, format-versioned files) | `schema/*.schema.json` | The schemas describe v1 structure. They are tooling aids, not the normative validator. |
 
 ### Format v1 is frozen
@@ -77,10 +86,14 @@ New **optional** features may be added to v1 only when all of the following hold
    in the same release.
 
 Additive features adopted so far: the **portable proof bundle** (`bundleVersion: 1`, separate
-container, not embedded in a receipt), the **conformance suite/schemas**, and **replay/freshness
-helpers** (verifier policy; they do not change receipt verification). The receipt error vocabulary
-in SPEC §6.3 is closed for the receipt verifier; bundle and replay/freshness helpers use their own
-documented codes so that the receipt vocabulary does not grow silently.
+container, not embedded in a receipt), the **conformance suite/schemas**, **replay/freshness
+helpers** (verifier policy; they do not change receipt verification), and (0.3.0) **signed chain
+checkpoints** (`checkpointVersion: 1`, a separate artefact with its own message prefix and error
+codes) and the **independent Node/OpenSSL conformance implementation** and **Omni task-export
+bridge** (tooling, not wire format). The receipt error vocabulary in SPEC §6.3 is closed for the
+receipt verifier; bundle, checkpoint and replay/freshness helpers use their own documented codes
+so that the receipt vocabulary does not grow silently. Passing the receipt-v1 vectors does not
+cover the checkpoint surface or the Omni bridge.
 
 ### Deprecation
 
@@ -97,7 +110,7 @@ Every behaviour change or new case is a single change set containing **all** of 
 or it is not merged:
 
 1. **Spec** — normative text in `SPEC.md` (or an explicit statement that no normative change is
-   intended, for tests/tooling-only fixes).
+   intended, for tests/tooling-only fixes). The Omni bridge is explicitly non-normative (SPEC §17).
 2. **Test vectors** — new/updated cases in `vectors/receipt-v1/` with hand-written expectations
    and a suite-version bump as appropriate (see the vectors README).
 3. **Reference tests** — `node --test` coverage for the new behaviour or fix (vectors, schema and
@@ -151,6 +164,10 @@ An independent implementation can self-certify without contacting this project:
    README). Do not modify fixtures or expectations.
 2. Record which suite name/version, commit/package version and pass criteria were used, and the
    per-level results. State any cases you skipped — a skipped case means no claim for that level.
+   In this repository, `node src/cli.ts conformance` (reference WebCrypto library) and
+   `node src/cli.ts conformance --implementation openssl` (independent Node/OpenSSL verifier in
+   `tools/openssl-verifier.ts`) both run the same suite; both are same-author. Third-party
+   results should name the implementation, language, author/organisation and adapter.
 3. Publish the runner/adaptor so others can reproduce the result, and report your implementation
    in an issue/PR if you want it listed. Listing is informational, not an endorsement or audit.
 4. Fix disagreements by discussing the spec/vector in public; do not fork the suite for a claim.

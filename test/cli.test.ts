@@ -397,7 +397,7 @@ test('global help, version and unknown commands follow the documented exit codes
   const version = run(['--version']);
   assert.equal(version.status, 0);
   assert.equal(version.stdout.trim(), PKG_VERSION);
-  assert.equal(PKG_VERSION, '0.2.0');
+  assert.equal(PKG_VERSION, '0.3.0');
 
   const noArgs = run([]);
   assert.equal(noArgs.status, 2);
