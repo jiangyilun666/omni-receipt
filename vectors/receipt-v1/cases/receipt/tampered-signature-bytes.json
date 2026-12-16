@@ -1,0 +1,69 @@
+{
+  "body": {
+    "version": 1,
+    "id": "rcpt-2026-12-16-0001",
+    "issuedAt": "2026-12-16T10:00:32.000Z",
+    "issuer": {
+      "keyId": "test-issuer-key",
+      "id": "acme-agent-host",
+      "name": "Acme agent host"
+    },
+    "actor": {
+      "type": "agent",
+      "id": "agent-ada",
+      "name": "Ada"
+    },
+    "action": {
+      "service": "github",
+      "action": "pr.merge",
+      "resource": "acme/web#73",
+      "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02"
+    },
+    "decision": {
+      "decision": "approved",
+      "risk": "high",
+      "reversibility": "compensable",
+      "policyId": "policy.pr.merge"
+    },
+    "outcome": {
+      "status": "succeeded",
+      "resultSummary": "merged PR #73",
+      "startedAt": "2026-12-16T10:00:30.000Z",
+      "finishedAt": "2026-12-16T10:00:31.000Z"
+    },
+    "approval": {
+      "payload": {
+        "version": 1,
+        "approvalId": "appr-2026-12-16-0001",
+        "approver": {
+          "id": "human-maya",
+          "keyId": "test-approver-key",
+          "name": "Maya"
+        },
+        "actor": "agent-ada",
+        "service": "github",
+        "action": "pr.merge",
+        "resource": "acme/web#73",
+        "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02",
+        "approvedAt": "2026-12-16T10:00:00.000Z",
+        "expiresAt": "2026-12-16T10:15:00.000Z",
+        "note": "Reviewed the diff and the merge method."
+      },
+      "signature": {
+        "alg": "ES256",
+        "value": "NthG2PIsNkXdmKWq-LTxdNR0YI6P22QlfhJWtOf4BD5iPN9Ma-rmsu5HreTvX2ym5Xxr0lRz_TbhuBuWKiKx7A"
+      }
+    },
+    "display": {
+      "summary": "Merge PR #73 (reviewed)",
+      "redactedParams": {
+        "repo": "acme/web",
+        "pullNumber": 73
+      }
+    }
+  },
+  "signature": {
+    "alg": "ES256",
+    "value": "BBXrD_WyyoK-fS6aj1U5Pi7xLu82AmHtlWkpDkmMR0vjMHgDN5CyFM2bKnipoXQx0LaIfose9hkjMdnzogGj9A"
+  }
+}

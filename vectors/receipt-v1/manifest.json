@@ -1,0 +1,1898 @@
+{
+  "suite": "omni-receipt-conformance",
+  "suiteVersion": "1.0.0",
+  "formatVersion": 1,
+  "description": "Conformance vectors for the omni-receipt v1 wire format: canonical JSON/hashes, receipt and approval verification, chains, portable bundles and issuance. Keys are FIXED TEST-ONLY keys; never use them in production.",
+  "specification": "SPEC.md (format version 1) and vectors/receipt-v1/README.md",
+  "passCriteria": "Every case must match its expect block exactly where recorded: ok; the SET of distinct error codes (order ignored); chain checked count and first error index/seq; bundle trusted and trust.reason; recorded digests; canonical JSON and fingerprints. Failure cases must produce at least one error code.",
+  "keys": [
+    {
+      "name": "test-issuer-key",
+      "role": "issuer",
+      "keyId": "test-issuer-key",
+      "keyFingerprint": "7dad662f8ddd0e55c667bce0d580d9d749bc39975f992f2c0d151ba25a0acc84",
+      "publicKey": "keys/test-issuer-key.public.json",
+      "privateKey": "keys/test-issuer-key.private.json",
+      "testOnly": true,
+      "warning": "TEST ONLY — fixed key for conformance vectors and local demos. Never use it in production."
+    },
+    {
+      "name": "test-approver-key",
+      "role": "approver",
+      "keyId": "test-approver-key",
+      "keyFingerprint": "43ae3256a7901fe5cee2f62effb5329da48da84000dd82bc6ec8ed98e255ea9f",
+      "publicKey": "keys/test-approver-key.public.json",
+      "privateKey": "keys/test-approver-key.private.json",
+      "testOnly": true,
+      "warning": "TEST ONLY — fixed key for conformance vectors and local demos. Never use it in production."
+    },
+    {
+      "name": "test-other-key",
+      "role": "issuer-or-approver",
+      "keyId": "test-other-key",
+      "keyFingerprint": "2d29b4427076a25f5ca916a0eed610521f90b68c68d437c31bfbff5649074796",
+      "publicKey": "keys/test-other-key.public.json",
+      "privateKey": "keys/test-other-key.private.json",
+      "testOnly": true,
+      "warning": "TEST ONLY — fixed key for conformance vectors and local demos. Never use it in production."
+    }
+  ],
+  "schemaExpectations": {
+    "cases/approval/valid.json": true,
+    "cases/approval/tampered-resource.json": true,
+    "cases/approval/window-invalid.json": true,
+    "cases/approval/malformed-version.json": false,
+    "cases/approval/malformed-missing-id.json": false,
+    "cases/approval/malformed-signature-encoding.json": false,
+    "cases/receipt/valid-with-approval.json": true,
+    "cases/receipt/valid-without-approval.json": true,
+    "cases/receipt/tampered-outcome.json": true,
+    "cases/receipt/tampered-actor.json": true,
+    "cases/receipt/tampered-display.json": true,
+    "cases/receipt/tampered-approval-payload.json": true,
+    "cases/receipt/tampered-signature-bytes.json": true,
+    "cases/receipt/approval-signature-invalid.json": true,
+    "cases/receipt/approval-fingerprint-mismatch.json": true,
+    "cases/receipt/approval-actor-mismatch.json": true,
+    "cases/receipt/approval-after-execution.json": true,
+    "cases/receipt/approval-expired-at-execution.json": true,
+    "cases/receipt/approval-malformed.json": false,
+    "cases/receipt/invalid-missing-actor.json": false,
+    "cases/receipt/invalid-bad-risk.json": false,
+    "cases/receipt/invalid-bad-fingerprint.json": false,
+    "cases/receipt/invalid-version.json": false,
+    "cases/receipt/invalid-signature-encoding.json": false,
+    "cases/receipt/invalid-signature-alg.json": false,
+    "cases/receipt/invalid-signature-bytes.json": true,
+    "cases/receipt/not-a-receipt.json": false,
+    "cases/receipt/outcome-time-order.json": true,
+    "cases/receipt/extra-envelope-like-members.json": true,
+    "cases/chain/receipt-1.json": true,
+    "cases/chain/receipt-2.json": true,
+    "cases/chain/receipt-3.json": true,
+    "cases/chain/receipt-2-tampered.json": true,
+    "cases/chain/receipt-seq-gap.json": true,
+    "cases/chain/receipt-other-chain-id.json": true,
+    "cases/chain/receipt-bad-prev.json": true,
+    "cases/bundle/valid.bundle.json": true,
+    "cases/bundle/tampered.bundle.json": true,
+    "cases/bundle/unknown-issuer.bundle.json": true,
+    "cases/bundle/empty.bundle.json": false,
+    "cases/bundle/malformed.bundle.json": false
+  },
+  "cases": [
+    {
+      "id": "canonical-key-order",
+      "kind": "canonical",
+      "description": "Object keys sort recursively by UTF-16 code unit; arrays keep order; no whitespace.",
+      "levels": [
+        "L1"
+      ],
+      "input": {
+        "value": {
+          "b": 1,
+          "a": {
+            "d": [
+              3,
+              {
+                "z": 1,
+                "y": 2
+              }
+            ],
+            "c": true
+          }
+        },
+        "canonicalJson": "{\"a\":{\"c\":true,\"d\":[3,{\"y\":2,\"z\":1}]},\"b\":1}",
+        "sha256Hex": "26219ca66ba14f26245ef5f727182327e2ed6af6273bed6e74ae14b97a3cd763"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "canonical-string-escapes",
+      "kind": "canonical",
+      "description": "JSON string escaping for quotes, backslashes, control characters, non-ASCII and a lone surrogate.",
+      "levels": [
+        "L1"
+      ],
+      "input": {
+        "value": {
+          "s": "a\"b\\c\n\t\r\u0000\u001f",
+          "unicode": "héllo 🔐 中文",
+          "loneSurrogate": "\ud800x",
+          "slash": "a/b"
+        },
+        "canonicalJson": "{\"loneSurrogate\":\"\\ud800x\",\"s\":\"a\\\"b\\\\c\\n\\t\\r\\u0000\\u001f\",\"slash\":\"a/b\",\"unicode\":\"héllo 🔐 中文\"}",
+        "sha256Hex": "6f75c2652058818013130c07cf1ab9b9b579e996164ac6bff9418715b99a97c5"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "canonical-unicode-key-order",
+      "kind": "canonical",
+      "description": "Key order is by UTF-16 code unit (a < z < é < U+E000 < U+1F600), not by locale or code point.",
+      "levels": [
+        "L1"
+      ],
+      "input": {
+        "value": {
+          "z": 1,
+          "é": 2,
+          "😀": 3,
+          "": 4,
+          "a": 5
+        },
+        "canonicalJson": "{\"a\":5,\"z\":1,\"é\":2,\"😀\":3,\"\":4}",
+        "sha256Hex": "5fc653c327d68050c13a9c86b739468e9b3da4c6dcacb59f8cd34e13547a328b"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "canonical-array-order",
+      "kind": "canonical",
+      "description": "Array order is preserved; nested objects are canonicalised.",
+      "levels": [
+        "L1"
+      ],
+      "input": {
+        "value": [
+          {
+            "b": 1,
+            "a": 2
+          },
+          [
+            3,
+            1,
+            2
+          ],
+          "x"
+        ],
+        "canonicalJson": "[{\"a\":2,\"b\":1},[3,1,2],\"x\"]",
+        "sha256Hex": "c641cd5632cf7c9b3ef7533506cddc9670e8f29ee08cc2d2fa5c158d7f8daf71"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "canonical-numbers-raw",
+      "kind": "canonical",
+      "description": "ECMAScript number formatting: -0 becomes 0, 1e21 becomes 1e+21, 1e-7 becomes 1e-7 (raw fixture keeps -0).",
+      "levels": [
+        "L1"
+      ],
+      "input": {
+        "valueFile": "cases/canonical/numbers.json",
+        "canonicalJson": "{\"big\":1e+21,\"fraction\":0.1,\"half\":1.5,\"negativeZero\":0,\"small\":1e-7}",
+        "sha256Hex": "8a127e62862e9326c9223018f3f146678fffab01d9637cf3786e8e87222aabc9"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "canonical-empty-containers",
+      "kind": "canonical",
+      "description": "Empty arrays/objects and literals are canonicalised without added whitespace.",
+      "levels": [
+        "L1"
+      ],
+      "input": {
+        "value": {
+          "a": [],
+          "b": {},
+          "c": null,
+          "d": true,
+          "e": false
+        },
+        "canonicalJson": "{\"a\":[],\"b\":{},\"c\":null,\"d\":true,\"e\":false}",
+        "sha256Hex": "405299ed0781f6131a1c72b15d5dbee91acac58108cad0bbf29b5e9940adfd4e"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "fingerprint-params-unicode",
+      "kind": "canonical",
+      "description": "Parameter fingerprint = SHA-256 of canonical JSON, including Unicode and nested options.",
+      "levels": [
+        "L1"
+      ],
+      "input": {
+        "value": {
+          "repo": "acme/web",
+          "pullNumber": 73,
+          "options": {
+            "labels": [
+              "approval",
+              "risk"
+            ],
+            "draft": true,
+            "note": "héllo 🔐 中文"
+          }
+        },
+        "canonicalJson": "{\"options\":{\"draft\":true,\"labels\":[\"approval\",\"risk\"],\"note\":\"héllo 🔐 中文\"},\"pullNumber\":73,\"repo\":\"acme/web\"}",
+        "sha256Hex": "f20a87ab45eb2effd18d81045309a37ece0759c6e593ba82d9337384662beb82"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "receipt-valid-with-approval",
+      "kind": "receipt",
+      "description": "Valid receipt carrying a bound, signed, fresh approval; verifies with pinned issuer and approver keys.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "digest": "3d58eda1224846930c69729fadf9a6cf240c7c9fd97825cae6e3e4ffd649acd9"
+      }
+    },
+    {
+      "id": "receipt-valid-without-approval",
+      "kind": "receipt",
+      "description": "Valid receipt with no approval and approval not required.",
+      "levels": [
+        "L1"
+      ],
+      "input": "cases/receipt/valid-without-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "digest": "6d1d76182721cc340230d0dd6ebad2c01aa9ede8042c9a9e4acb823557b433b2"
+      }
+    },
+    {
+      "id": "receipt-approval-missing",
+      "kind": "receipt",
+      "description": "requireApproval is set but the receipt has no embedded approval.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-without-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-missing"
+        ]
+      }
+    },
+    {
+      "id": "receipt-wrong-issuer-key",
+      "kind": "receipt",
+      "description": "Receipt verified against a different pinned issuer key.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-other-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-tampered-outcome",
+      "kind": "receipt",
+      "description": "Outcome summary changed after signing without re-signing.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/tampered-outcome.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ],
+        "digest": "b32f9cf491e660a16e00f1f0fddd9ae0642949007cd8c3c7bcc3c5b275c526c3"
+      }
+    },
+    {
+      "id": "receipt-tampered-actor",
+      "kind": "receipt",
+      "description": "Actor id changed after signing without re-signing.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/tampered-actor.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-tampered-display",
+      "kind": "receipt",
+      "description": "Issuer display summary changed after signing without re-signing.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/tampered-display.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-tampered-approval-payload",
+      "kind": "receipt",
+      "description": "Embedded approval payload changed after the receipt was signed.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/tampered-approval-payload.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-tampered-signature-bytes",
+      "kind": "receipt",
+      "description": "Issuer signature bytes altered after signing (otherwise well-formed).",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/tampered-signature-bytes.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-signature-invalid",
+      "kind": "receipt",
+      "description": "Issuer signature is valid, but the embedded approval was signed by a different key than the pinned approver key.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/approval-signature-invalid.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-fingerprint-mismatch",
+      "kind": "receipt",
+      "description": "Issuer signature is valid, but the approval signs a different paramsFingerprint than the receipt.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/approval-fingerprint-mismatch.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-params-mismatch"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-actor-mismatch",
+      "kind": "receipt",
+      "description": "Issuer signature is valid, but the approval names a different actor than the receipt.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/approval-actor-mismatch.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-actor-mismatch"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-expired",
+      "kind": "receipt",
+      "description": "Approval is valid at execution time but expired at the evaluation time (now = expiresAt).",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:15:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-expired"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-after-execution",
+      "kind": "receipt",
+      "description": "Approval was signed after the outcome started (approvedAt > outcome.startedAt).",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/approval-after-execution.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-after-execution"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-expired-at-execution",
+      "kind": "receipt",
+      "description": "Approval had expired before execution started; now is still before expiresAt so freshness alone passes.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/approval-expired-at-execution.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T09:59:30.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-expired-at-execution"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-missing-key",
+      "kind": "receipt",
+      "description": "Receipt embeds an approval but no approver public key is supplied.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approver-key-missing"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-wrong-key",
+      "kind": "receipt",
+      "description": "Embedded approval verified against a different pinned approver key.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-other-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-invalid-key",
+      "kind": "receipt",
+      "description": "Approver \"key\" is not a P-256 JWK (P-384 curve label with P-256 coordinates).",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true,
+        "approverPublicKeyJwk": {
+          "kty": "EC",
+          "crv": "P-384",
+          "x": "RdlJfExsaqqxZplhhBUROfRubtVOXY-OmRqtivKNZqg",
+          "y": "7nMNzUMZcpaMCADlnslI2F8D7CUE39SqV7QD7mph9VI"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approver-key-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-invalid-issuer-key",
+      "kind": "receipt",
+      "description": "No issuer public key supplied.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": null,
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "issuer-key-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-expected-issuer-key-id-mismatch",
+      "kind": "receipt",
+      "description": "expectedIssuerKeyId differs from the signed issuer.keyId label.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true,
+        "expectedIssuerKeyId": "not-the-issuer-label"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "issuer-key-id-mismatch"
+        ]
+      }
+    },
+    {
+      "id": "receipt-expected-ids-and-params-match",
+      "kind": "receipt",
+      "description": "Expected issuer/approver key ids and expectedParams all match the signed values.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true,
+        "expectedIssuerKeyId": "test-issuer-key",
+        "expectedApproverKeyId": "test-approver-key",
+        "expectedParams": {
+          "repo": "acme/web",
+          "pullNumber": 73,
+          "mergeMethod": "squash"
+        }
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "receipt-expected-approver-key-id-mismatch",
+      "kind": "receipt",
+      "description": "expectedApproverKeyId differs from the signed approver.keyId label.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true,
+        "expectedApproverKeyId": "not-the-approver-label"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approver-key-id-mismatch"
+        ]
+      }
+    },
+    {
+      "id": "receipt-params-mismatch",
+      "kind": "receipt",
+      "description": "expectedParams has a different canonical fingerprint than action.paramsFingerprint.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/valid-with-approval.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true,
+        "expectedParams": {
+          "repo": "acme/web",
+          "pullNumber": 73,
+          "mergeMethod": "rebase"
+        }
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "params-mismatch"
+        ]
+      }
+    },
+    {
+      "id": "receipt-approval-malformed",
+      "kind": "receipt",
+      "description": "Receipt signature is valid, but the embedded approval payload is missing approvalId.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/approval-malformed.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-malformed"
+        ]
+      }
+    },
+    {
+      "id": "receipt-invalid-missing-actor",
+      "kind": "receipt",
+      "description": "Required body.actor is missing.",
+      "levels": [
+        "L1"
+      ],
+      "input": "cases/receipt/invalid-missing-actor.json",
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-body"
+        ]
+      }
+    },
+    {
+      "id": "receipt-invalid-bad-risk",
+      "kind": "receipt",
+      "description": "decision.risk is outside the closed value set.",
+      "levels": [
+        "L1"
+      ],
+      "input": "cases/receipt/invalid-bad-risk.json",
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-body"
+        ]
+      }
+    },
+    {
+      "id": "receipt-invalid-bad-fingerprint",
+      "kind": "receipt",
+      "description": "action.paramsFingerprint is not 64 lowercase hex characters.",
+      "levels": [
+        "L1"
+      ],
+      "input": "cases/receipt/invalid-bad-fingerprint.json",
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-body"
+        ]
+      }
+    },
+    {
+      "id": "receipt-unsupported-version",
+      "kind": "receipt",
+      "description": "body.version is 2; the verifier must reject before interpreting anything else.",
+      "levels": [
+        "L1"
+      ],
+      "input": "cases/receipt/invalid-version.json",
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "unsupported-version"
+        ]
+      }
+    },
+    {
+      "id": "receipt-invalid-envelope",
+      "kind": "receipt",
+      "description": "Input is not a receipt envelope.",
+      "levels": [
+        "L1"
+      ],
+      "input": "cases/receipt/not-a-receipt.json",
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-receipt"
+        ]
+      }
+    },
+    {
+      "id": "receipt-invalid-signature-encoding",
+      "kind": "receipt",
+      "description": "Signature value does not decode to 64 bytes.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/invalid-signature-encoding.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-signature"
+        ]
+      }
+    },
+    {
+      "id": "receipt-invalid-signature-alg",
+      "kind": "receipt",
+      "description": "Signature alg is not ES256.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/invalid-signature-alg.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "invalid-signature"
+        ]
+      }
+    },
+    {
+      "id": "receipt-invalid-signature-bytes",
+      "kind": "receipt",
+      "description": "Signature decodes to 64 bytes but does not verify (all 0x00 bytes).",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/receipt/invalid-signature-bytes.json",
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "receipt-outcome-time-order",
+      "kind": "receipt",
+      "description": "Validly signed receipt whose outcome.finishedAt is before outcome.startedAt.",
+      "levels": [
+        "L1"
+      ],
+      "input": "cases/receipt/outcome-time-order.json",
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "outcome-time-order"
+        ]
+      }
+    },
+    {
+      "id": "receipt-extra-envelope-like-members",
+      "kind": "receipt",
+      "description": "Valid receipt whose signed body carries extra object members named body and signature. Extra members are allowed and signed; the digest MUST cover the whole body instead of misreading it as an envelope.",
+      "levels": [
+        "L1"
+      ],
+      "input": "cases/receipt/extra-envelope-like-members.json",
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "digest": "10f69c46aa35c11128a4c4d9356a8e5ff6c822952b6c24b45337c43da6f56c74"
+      }
+    },
+    {
+      "id": "approval-valid",
+      "kind": "approval",
+      "description": "Valid approval attestation verified with the pinned approver key and matching expected key id.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/valid.json",
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "expectedApproverKeyId": "test-approver-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "digest": "75b9217a16f93cf6d17b47721c7567da3cc475069dd99d049628f85259b7f4be"
+      }
+    },
+    {
+      "id": "approval-wrong-key",
+      "kind": "approval",
+      "description": "Approval verified with a different pinned approver key.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/valid.json",
+      "options": {
+        "approverKey": "test-other-key",
+        "now": "2026-12-16T10:01:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "approval-tampered-payload",
+      "kind": "approval",
+      "description": "Approval payload resource changed after signing.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/tampered-resource.json",
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "approval-expired",
+      "kind": "approval",
+      "description": "Approval evaluated at now = expiresAt (freshness requires now < expiresAt).",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/valid.json",
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:15:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-expired"
+        ]
+      }
+    },
+    {
+      "id": "approval-missing-key",
+      "kind": "approval",
+      "description": "No approver public key supplied.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/valid.json",
+      "options": {
+        "now": "2026-12-16T10:01:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approver-key-missing"
+        ]
+      }
+    },
+    {
+      "id": "approval-invalid-key",
+      "kind": "approval",
+      "description": "Approver key is not a valid P-256 JWK.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/valid.json",
+      "options": {
+        "approverPublicKeyJwk": {
+          "kty": "EC",
+          "crv": "P-384",
+          "x": "RdlJfExsaqqxZplhhBUROfRubtVOXY-OmRqtivKNZqg",
+          "y": "7nMNzUMZcpaMCADlnslI2F8D7CUE39SqV7QD7mph9VI"
+        },
+        "now": "2026-12-16T10:01:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approver-key-invalid"
+        ]
+      }
+    },
+    {
+      "id": "approval-window-invalid",
+      "kind": "approval",
+      "description": "Signed approval whose expiresAt is not after approvedAt.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/window-invalid.json",
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T09:59:30.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-window-invalid"
+        ]
+      }
+    },
+    {
+      "id": "approval-malformed-version",
+      "kind": "approval",
+      "description": "Approval payload version is 2.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/malformed-version.json",
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-malformed"
+        ]
+      }
+    },
+    {
+      "id": "approval-malformed-missing-id",
+      "kind": "approval",
+      "description": "Approval payload has no approvalId.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/malformed-missing-id.json",
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-malformed"
+        ]
+      }
+    },
+    {
+      "id": "approval-malformed-signature-encoding",
+      "kind": "approval",
+      "description": "Approval signature value is not 64 bytes.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/malformed-signature-encoding.json",
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-malformed"
+        ]
+      }
+    },
+    {
+      "id": "approval-expected-key-id-mismatch",
+      "kind": "approval",
+      "description": "expectedApproverKeyId differs from the signed approver.keyId.",
+      "levels": [
+        "L2"
+      ],
+      "input": "cases/approval/valid.json",
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "expectedApproverKeyId": "not-the-approver-label"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approver-key-id-mismatch"
+        ]
+      }
+    },
+    {
+      "id": "chain-valid",
+      "kind": "chain",
+      "description": "Three receipts form a complete valid chain.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "checked": 3
+      }
+    },
+    {
+      "id": "chain-tampered",
+      "kind": "chain",
+      "description": "Middle receipt was altered after signing.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-2-tampered.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ],
+        "checked": 1,
+        "firstErrorIndex": 1,
+        "firstErrorSeq": 2
+      }
+    },
+    {
+      "id": "chain-removal",
+      "kind": "chain",
+      "description": "Receipt seq 2 removed: seq 3 follows seq 1.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-seq-mismatch"
+        ],
+        "checked": 1,
+        "firstErrorIndex": 1,
+        "firstErrorSeq": 3
+      }
+    },
+    {
+      "id": "chain-reorder",
+      "kind": "chain",
+      "description": "Receipts presented out of order (seq 2 first).",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-seq-mismatch"
+        ],
+        "checked": 0,
+        "firstErrorIndex": 0,
+        "firstErrorSeq": 2
+      }
+    },
+    {
+      "id": "chain-seq-gap",
+      "kind": "chain",
+      "description": "Correctly signed receipt with seq 3 placed after seq 1 (sequence gap).",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-seq-gap.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-seq-mismatch"
+        ],
+        "checked": 1,
+        "firstErrorIndex": 1,
+        "firstErrorSeq": 3
+      }
+    },
+    {
+      "id": "chain-id-mismatch",
+      "kind": "chain",
+      "description": "Correctly signed seq 2 receipt with a different chainId.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-other-chain-id.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-id-mismatch"
+        ],
+        "checked": 1,
+        "firstErrorIndex": 1,
+        "firstErrorSeq": 2
+      }
+    },
+    {
+      "id": "chain-prev-mismatch",
+      "kind": "chain",
+      "description": "Correctly signed seq 2 receipt whose prevReceipt does not equal seq 1 digest.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-bad-prev.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-prev-mismatch"
+        ],
+        "checked": 1,
+        "firstErrorIndex": 1,
+        "firstErrorSeq": 2
+      }
+    },
+    {
+      "id": "chain-missing-link",
+      "kind": "chain",
+      "description": "Receipt without a chain link is not accepted as a chain.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/receipt/valid-without-approval.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-missing"
+        ],
+        "checked": 0,
+        "firstErrorIndex": 0
+      }
+    },
+    {
+      "id": "chain-slice-anchored",
+      "kind": "chain",
+      "description": "Slice [seq 2, seq 3] anchored with start and the digest of seq 1.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "start": 2,
+        "prevDigest": "009dfb10e180e43a4c5662f13f65078142147647d169625a3af5d6718978fd78"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "checked": 2
+      }
+    },
+    {
+      "id": "chain-slice-unanchored",
+      "kind": "chain",
+      "description": "Slice starting at seq 2 without an anchoring prevDigest.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "start": 2
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-start-unanchored"
+        ],
+        "checked": 0,
+        "firstErrorIndex": -1
+      }
+    },
+    {
+      "id": "chain-bad-anchor",
+      "kind": "chain",
+      "description": "Slice starting at seq 2 anchored with the wrong digest.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "start": 2,
+        "prevDigest": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-prev-mismatch"
+        ],
+        "checked": 0,
+        "firstErrorIndex": 0,
+        "firstErrorSeq": 2
+      }
+    },
+    {
+      "id": "chain-prev-with-start-one",
+      "kind": "chain",
+      "description": "prevDigest supplied with start 1 is a chain-level option error (index -1).",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "prevDigest": "009dfb10e180e43a4c5662f13f65078142147647d169625a3af5d6718978fd78"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-start-invalid"
+        ],
+        "checked": 0,
+        "firstErrorIndex": -1
+      }
+    },
+    {
+      "id": "chain-start-zero",
+      "kind": "chain",
+      "description": "start is not an integer >= 1.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "start": 0
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "chain-start-invalid"
+        ],
+        "checked": 0,
+        "firstErrorIndex": -1
+      }
+    },
+    {
+      "id": "chain-wrong-issuer-key",
+      "kind": "chain",
+      "description": "Chain verified against a different pinned issuer key.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-other-key"
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "signature-invalid"
+        ],
+        "checked": 0,
+        "firstErrorIndex": 0,
+        "firstErrorSeq": 1
+      }
+    },
+    {
+      "id": "chain-requires-approval",
+      "kind": "chain",
+      "description": "requireApproval applied to every receipt; the chain has no approvals.",
+      "levels": [
+        "L3"
+      ],
+      "input": [
+        "cases/chain/receipt-1.json",
+        "cases/chain/receipt-2.json",
+        "cases/chain/receipt-3.json"
+      ],
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "errorCodes": [
+          "approval-missing"
+        ],
+        "checked": 0,
+        "firstErrorIndex": 0,
+        "firstErrorSeq": 1
+      }
+    },
+    {
+      "id": "bundle-valid-pinned",
+      "kind": "bundle",
+      "description": "Bundle verifies against its embedded keys and both signing keys match caller-pinned JWKs.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/valid.bundle.json",
+      "options": {
+        "trustedIssuerKeys": [
+          "@test-issuer-key"
+        ],
+        "trustedApproverKeys": [
+          "@test-approver-key"
+        ],
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": true,
+        "trusted": true,
+        "trustReason": "all-signing-keys-pinned",
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "bundle-valid-pinned-by-fingerprint",
+      "kind": "bundle",
+      "description": "String pins are key fingerprints (here the default key ids).",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/valid.bundle.json",
+      "options": {
+        "trustedIssuerKeys": [
+          "7dad662f8ddd0e55c667bce0d580d9d749bc39975f992f2c0d151ba25a0acc84"
+        ],
+        "trustedApproverKeys": [
+          "43ae3256a7901fe5cee2f62effb5329da48da84000dd82bc6ec8ed98e255ea9f"
+        ],
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": true,
+        "trusted": true,
+        "trustReason": "all-signing-keys-pinned",
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "bundle-valid-unpinned",
+      "kind": "bundle",
+      "description": "No pinned keys: the bundle is internally consistent but explicitly NOT trusted.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/valid.bundle.json",
+      "options": {
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": true,
+        "trusted": false,
+        "trustReason": "no-pinned-keys",
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "bundle-approver-unpinned",
+      "kind": "bundle",
+      "description": "Issuer key pinned, approver key not pinned.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/valid.bundle.json",
+      "options": {
+        "trustedIssuerKeys": [
+          "@test-issuer-key"
+        ],
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": true,
+        "trusted": false,
+        "trustReason": "approver-key-unpinned",
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "bundle-issuer-unpinned",
+      "kind": "bundle",
+      "description": "Approver key pinned, issuer key not pinned.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/valid.bundle.json",
+      "options": {
+        "trustedApproverKeys": [
+          "@test-approver-key"
+        ],
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": true,
+        "trusted": false,
+        "trustReason": "issuer-key-unpinned",
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "bundle-wrong-issuer-pin",
+      "kind": "bundle",
+      "description": "Pinned issuer key is a different key than the one that signed the receipt.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/valid.bundle.json",
+      "options": {
+        "trustedIssuerKeys": [
+          "@test-other-key"
+        ],
+        "trustedApproverKeys": [
+          "@test-approver-key"
+        ],
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": true,
+        "trusted": false,
+        "trustReason": "issuer-key-unpinned",
+        "errorCodes": []
+      }
+    },
+    {
+      "id": "bundle-tampered-receipt",
+      "kind": "bundle",
+      "description": "A receipt inside the bundle was altered after signing.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/tampered.bundle.json",
+      "options": {
+        "trustedIssuerKeys": [
+          "@test-issuer-key"
+        ],
+        "trustedApproverKeys": [
+          "@test-approver-key"
+        ],
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "trusted": false,
+        "trustReason": "verification-failed",
+        "errorCodes": [
+          "signature-invalid"
+        ]
+      }
+    },
+    {
+      "id": "bundle-unknown-issuer-key",
+      "kind": "bundle",
+      "description": "No embedded issuer key carries the keyId the receipt names.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/unknown-issuer.bundle.json",
+      "options": {
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": false,
+        "trusted": false,
+        "trustReason": "verification-failed",
+        "errorCodes": [
+          "issuer-key-unknown"
+        ]
+      }
+    },
+    {
+      "id": "bundle-empty",
+      "kind": "bundle",
+      "description": "A bundle with no receipts proves nothing and is rejected.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/empty.bundle.json",
+      "options": {},
+      "expect": {
+        "ok": false,
+        "trusted": false,
+        "trustReason": "verification-failed",
+        "errorCodes": [
+          "bundle-empty"
+        ]
+      }
+    },
+    {
+      "id": "bundle-malformed",
+      "kind": "bundle",
+      "description": "bundle.receipts is not an array.",
+      "levels": [
+        "L4"
+      ],
+      "input": "cases/bundle/malformed.bundle.json",
+      "options": {},
+      "expect": {
+        "ok": false,
+        "trusted": false,
+        "trustReason": "verification-failed",
+        "errorCodes": [
+          "invalid-bundle"
+        ]
+      }
+    },
+    {
+      "id": "issue-approval",
+      "kind": "issue-approval",
+      "description": "Issuing an approval from the fixed fields yields the recorded payload digest and verifies.",
+      "levels": [
+        "L5"
+      ],
+      "input": {
+        "approver": "human-maya",
+        "approverKeyId": "test-approver-key",
+        "approverName": "Maya",
+        "actor": "agent-ada",
+        "service": "github",
+        "action": "pr.merge",
+        "resource": "acme/web#73",
+        "params": {
+          "repo": "acme/web",
+          "pullNumber": 73,
+          "mergeMethod": "squash"
+        },
+        "approvedAt": "2026-12-16T10:00:00.000Z",
+        "expiresAt": "2026-12-16T10:15:00.000Z",
+        "approvalId": "appr-2026-12-16-0001",
+        "note": "Reviewed the diff and the merge method."
+      },
+      "options": {
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "digest": "75b9217a16f93cf6d17b47721c7567da3cc475069dd99d049628f85259b7f4be"
+      }
+    },
+    {
+      "id": "issue-receipt-without-approval",
+      "kind": "issue-receipt",
+      "description": "Issuing a receipt from the fixed fields yields the recorded body digest and verifies.",
+      "levels": [
+        "L5"
+      ],
+      "input": {
+        "issuer": {
+          "id": "acme-agent-host",
+          "name": "Acme agent host"
+        },
+        "actor": {
+          "type": "agent",
+          "id": "agent-ada",
+          "name": "Ada"
+        },
+        "action": {
+          "service": "github",
+          "action": "issue.comment",
+          "resource": "acme/web#73"
+        },
+        "params": {
+          "body": "Looks good to me"
+        },
+        "decision": {
+          "decision": "auto-approved",
+          "risk": "low",
+          "reversibility": "reversible",
+          "policyId": "policy.issue.comment"
+        },
+        "outcome": {
+          "status": "succeeded",
+          "startedAt": "2026-12-16T10:00:30.000Z",
+          "finishedAt": "2026-12-16T10:00:30.500Z",
+          "resultSummary": "posted one comment"
+        },
+        "id": "rcpt-2026-12-16-0002",
+        "issuedAt": "2026-12-16T10:00:32.000Z"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key"
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "digest": "6d1d76182721cc340230d0dd6ebad2c01aa9ede8042c9a9e4acb823557b433b2"
+      }
+    },
+    {
+      "id": "issue-receipt-with-approval",
+      "kind": "issue-receipt",
+      "description": "Issuing a receipt with the fixed approval attestation yields the same body as the valid-with-approval fixture.",
+      "levels": [
+        "L5"
+      ],
+      "input": {
+        "issuer": {
+          "id": "acme-agent-host",
+          "name": "Acme agent host"
+        },
+        "actor": {
+          "type": "agent",
+          "id": "agent-ada",
+          "name": "Ada"
+        },
+        "action": {
+          "service": "github",
+          "action": "pr.merge",
+          "resource": "acme/web#73"
+        },
+        "params": {
+          "repo": "acme/web",
+          "pullNumber": 73,
+          "mergeMethod": "squash"
+        },
+        "decision": {
+          "decision": "approved",
+          "risk": "high",
+          "reversibility": "compensable",
+          "policyId": "policy.pr.merge"
+        },
+        "outcome": {
+          "status": "succeeded",
+          "startedAt": "2026-12-16T10:00:30.000Z",
+          "finishedAt": "2026-12-16T10:00:31.000Z",
+          "resultSummary": "merged PR #73"
+        },
+        "id": "rcpt-2026-12-16-0001",
+        "issuedAt": "2026-12-16T10:00:32.000Z",
+        "display": {
+          "summary": "Merge PR #73 (reviewed)",
+          "redactedParams": {
+            "repo": "acme/web",
+            "pullNumber": 73
+          }
+        },
+        "approval": "cases/approval/valid.json"
+      },
+      "options": {
+        "issuerKey": "test-issuer-key",
+        "approverKey": "test-approver-key",
+        "now": "2026-12-16T10:01:00.000Z",
+        "requireApproval": true
+      },
+      "expect": {
+        "ok": true,
+        "errorCodes": [],
+        "digest": "3d58eda1224846930c69729fadf9a6cf240c7c9fd97825cae6e3e4ffd649acd9"
+      }
+    }
+  ]
+}

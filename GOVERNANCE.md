@@ -1,0 +1,159 @@
+# Governance
+
+`omni-receipt` is a small, open **proposed primitive** for Agent Action Receipts. This document
+says how the format is versioned, how changes are made, and what conformance claims mean. It is
+deliberately modest about what this project is and is not.
+
+## Status and framing (read this first)
+
+- **Open proposed primitive, not an adopted standard.** No standards body (IETF, ISO, W3C, …) has
+  adopted or is developing this format. No regulator, auditor, insurer or customer has endorsed it.
+  Nothing here is a compliance certification.
+- **Not a standards body.** This repository has no membership, no voting process and no
+  accreditation. It is one open-source project with a maintainer and contributors. "Governance"
+  here means transparent versioning and contribution rules, not multi-stakeholder governance.
+- **No vendor lock-in is claimed — and none is created by the format.** The wire format is JSON plus
+  SHA-256 plus ECDSA P-256; there is no server, registry, account or proprietary component. Any
+  implementation in any language can issue and verify. At the same time, choosing this format does
+  not by itself prevent lock-in: integrations, tooling, trust anchors and distribution still
+  matter, and only adoption can decide whether it becomes a shared format rather than one
+  project's proposal.
+- **The reference implementation is one implementation.** `omni-receipt` (this package) is the
+  reference, but its authors are not the authority on what is correct: `SPEC.md` and the committed
+  test vectors are. Other independent implementations are wanted; independent security review is
+  still missing (see `ROADMAP.md`).
+- **Version 0.2.0 is an unaudited preview.** The format version is 1; the package version is
+  0.2.0. API details may still change before 1.0, but breaking changes to the v1 wire format are
+  handled by the versioning policy below, not by silently editing v1.
+
+## Versioning
+
+There are four version numbers. They move independently:
+
+| Version | Where | Meaning |
+| --- | --- | --- |
+| **Format version** (`version: 1`, `bundleVersion: 1`, signing prefixes `omni-receipt-v1:*`, `formatVersion` in the manifest) | wire data and SPEC | Breaking changes to canonicalization, signing, field semantics or verification rules. **v1 is frozen.** |
+| **Suite version** (`suiteVersion`, e.g. `1.0.0`) | `vectors/receipt-v1/manifest.json` | Additions or corrections to the test vectors for format v1. Changing expectations or adding cases bumps it; it never changes format v1 semantics by itself. |
+| **Package version** (semver, `0.2.0`, later `1.0.0`) | `package.json` | The reference library, CLI, helper APIs, schemas and docs. Additive APIs/features bump minor (pre-1.0), fixes bump patch. |
+| **Schema version** (draft 2020-12, format-versioned files) | `schema/*.schema.json` | The schemas describe v1 structure. They are tooling aids, not the normative validator. |
+
+### Format v1 is frozen
+
+For format version 1 the following are fixed and **MUST NOT** change in any 0.x or 1.x release:
+
+- Canonical JSON rules (SPEC §2.1), SHA-256 usage, the digest definitions and the signing messages
+  `omni-receipt-v1:receipt:<digest>` / `omni-receipt-v1:approval:<digest>`.
+- The `ES256` algorithm, P-256 keys, IEEE-P1363 `r||s` signature encoding and unpadded base64url.
+- Required fields, their types, the closed value sets, timestamp format and id/hex rules.
+- The meaning of existing fields, the binding rules for approvals, the order-independent
+  validity rules, the chain rules and the meaning of existing receipt error codes.
+- Verification requirements (structure and version before trust; issuer signature before treating
+  body fields as trustworthy; approval signature, binding and time rules before accepting an
+  approval; `ok` iff there are no errors). A verifier may run non-fatal checks in another order
+  but must not weaken these.
+
+**Breaking changes require format version 2.** Examples: changing canonicalization, hashing,
+signing messages or prefixes, adding/removing/renaming required fields, changing a closed value
+set, changing what a field means, reusing a signing prefix for different bytes, or removing or
+redefining an error code. v2 will use new `omni-receipt-v2:*` prefixes and a new body `version: 2`,
+will ship with a migration note (how v1 receipts are expected to be handled alongside v2, and
+whether dual verification is expected), and will have its own vectors directory. v1 verifiers are
+expected to reject v2 receipts with `unsupported-version`; a v1 receipt stays checkable under a v1
+verifier forever.
+
+### Additive changes in v1
+
+New **optional** features may be added to v1 only when all of the following hold:
+
+1. They do not alter canonicalization, signing, existing fields, required fields or existing
+   verification semantics for receipts that do not use them.
+2. Existing v1 verifiers that ignore the new feature still reach the same verdict on the fields
+   they understand (SPEC §2: unknown members inside the signed body are covered by the signature
+   and are ignored; extra envelope members are unsigned and must not be relied on).
+3. New verification behaviour is opt-in through an explicitly named option (like
+   `requireApproval`), or lives in a separately versioned artefact with its own vocabulary (like
+   the bundle format and bundle error codes).
+4. The change ships with the full artifact set below (spec, vectors, tests, schemas, changelog)
+   in the same release.
+
+Additive features adopted so far: the **portable proof bundle** (`bundleVersion: 1`, separate
+container, not embedded in a receipt), the **conformance suite/schemas**, and **replay/freshness
+helpers** (verifier policy; they do not change receipt verification). The receipt error vocabulary
+in SPEC §6.3 is closed for the receipt verifier; bundle and replay/freshness helpers use their own
+documented codes so that the receipt vocabulary does not grow silently.
+
+### Deprecation
+
+- Fields, options or helpers may be marked deprecated in docs/changelog; they stay working through
+  the rest of the major line unless a format-version bump says otherwise.
+- v1 vector cases are not deleted to hide a bug. If an expectation was wrong, the correction is
+  recorded in `CHANGELOG.md` with the spec reason and a suite-version bump.
+- `0.x` is pre-1.0: API removals can happen in a minor release with a changelog note, but the v1
+  wire format still follows the rules above. Once 1.0 is reached, ordinary semver applies.
+
+## Change process
+
+Every behaviour change or new case is a single change set containing **all** of these artifacts,
+or it is not merged:
+
+1. **Spec** — normative text in `SPEC.md` (or an explicit statement that no normative change is
+   intended, for tests/tooling-only fixes).
+2. **Test vectors** — new/updated cases in `vectors/receipt-v1/` with hand-written expectations
+   and a suite-version bump as appropriate (see the vectors README).
+3. **Reference tests** — `node --test` coverage for the new behaviour or fix (vectors, schema and
+   CLI behaviour where relevant).
+4. **Schemas** — update `schema/*.schema.json` when the wire structure changes or a new valid
+   shape is added; keep them consistent with fixtures.
+5. **Changelog** — a `CHANGELOG.md` entry saying what changed, whether format v1 compatibility is
+   preserved, and any fixes to wrong expectations.
+6. **Docs** — README/SPEC/vectors README/CLI help as affected. Provenance and honesty statements
+   must stay accurate.
+
+Review criteria: zero new runtime dependencies; browser-safe `src/` (only `src/cli.ts` may import
+`node:*`); Node ≥ 22.18/24 native TypeScript; strict type-checking where feasible; all tests green
+on every commit; no overclaiming. Security-sensitive changes (crypto, canonicalization, trust
+semantics, key handling) should state the threat model and ideally get external review; until
+then they are marked as unreviewed in the changelog.
+
+Decisions are currently made by the project maintainer after public discussion in issues/PRs.
+There is no voting body. If the format gains independent implementations and users, the intent is
+to document a light multi-maintainer process and a public change log of format decisions, not to
+declare a standards organisation. Anyone can fork: the license is Apache-2.0 and the spec is
+explicit enough to implement without this repository.
+
+## Conformance levels
+
+The committed suite tags every case with one or more levels. **Levels are cumulative:** to claim
+level Ln, an implementation must pass every case tagged with L1, L2, …, Ln.
+
+| Level | Name | Exact criteria (all tagged cases must pass) |
+| --- | --- | --- |
+| **L1** | Receipt verification (basic) | All `canonical` cases and all `receipt` cases that carry no approval and use no approval options: canonical JSON (including number/string/UTF-16 key-order vectors), SHA-256 fingerprints, receipt structure validation, issuer signature verification, outcome time order, version and envelope rejection. |
+| **L2** | Approval attestation verification | All L1 cases plus all `approval` cases and every `receipt` case involving an approval or approval policy: approver signature, key pinning/failures, shape, window, freshness, binding (actor/service/action/resource/params fingerprint), `approvedAt`/`expiresAt` vs execution, `requireApproval`, expected key ids and parameter fingerprints. |
+| **L3** | Receipt chains | All L1–L2 cases plus all `chain` cases: per-receipt verification, chain link presence, `seq` continuity, shared `chainId`, `prevReceipt` linkage, `start`/`prevDigest` anchoring rules, tamper/removal/reorder/gap detection and the documented error placement (`checked`, first error index/seq, `-1` for chain-level option errors). |
+| **L4** | Portable proof bundles | All L1–L3 cases plus all `bundle` cases: bundle shape, embedded-key lookup by signed `keyId` label, per-receipt and bundled-chain verification, bundle-level error codes, **and honest trust semantics** (`trusted` true only with matching caller-pinned keys; exact `trust.reason`; unpinned bundles report `trusted: false`). Any implementation that returns `trusted: true` without pins fails L4. |
+| **L5** | Issuing | All L1–L4 cases plus all `issue-approval` and `issue-receipt` cases: issuing from fixed fields with the test-only keys must yield the recorded canonical body/payload digest and the issued artefact must verify. Signatures are randomized and never compared byte-for-byte. |
+
+"Passes the suite" with no level stated means every case in the suite passed (in practice
+equivalent to L5 when all levels are tagged). The reference CLI prints cumulative level results.
+
+What the levels do **not** mean: they do not cover key management, replay/freshness policy,
+storage, revocation, discovery, privacy, side channels, resource limits, or the truth of what an
+issuer claims. L5 is an interoperability check for canonical issuing, not a judgement that the
+implementation's signing environment is secure. Do not advertise a level as a security rating.
+
+### Self-certification against the vectors
+
+An independent implementation can self-certify without contacting this project:
+
+1. Run the committed suite with the documented pass criteria (reuse
+   `runConformanceVectors` with an `implementation` adapter, or write a runner from the vectors
+   README). Do not modify fixtures or expectations.
+2. Record which suite name/version, commit/package version and pass criteria were used, and the
+   per-level results. State any cases you skipped — a skipped case means no claim for that level.
+3. Publish the runner/adaptor so others can reproduce the result, and report your implementation
+   in an issue/PR if you want it listed. Listing is informational, not an endorsement or audit.
+4. Fix disagreements by discussing the spec/vector in public; do not fork the suite for a claim.
+
+There is no central certification authority and no fee. Independence, security review and real
+pilots are tracked openly in `ROADMAP.md`.

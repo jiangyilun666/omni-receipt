@@ -1,0 +1,39 @@
+{
+  "body": {
+    "version": 1,
+    "id": "rcpt-2026-12-16-0002",
+    "issuedAt": "2026-12-16T10:00:32.000Z",
+    "issuer": {
+      "keyId": "test-issuer-key",
+      "id": "acme-agent-host",
+      "name": "Acme agent host"
+    },
+    "actor": {
+      "type": "agent",
+      "id": "agent-ada",
+      "name": "Ada"
+    },
+    "action": {
+      "service": "github",
+      "action": "issue.comment",
+      "resource": "acme/web#73",
+      "paramsFingerprint": "b515abba5fe87320f7cbd2b8d06e4e70575fb92dc53f33843f0f4ae6e480c233"
+    },
+    "decision": {
+      "decision": "auto-approved",
+      "risk": "severe",
+      "reversibility": "reversible",
+      "policyId": "policy.issue.comment"
+    },
+    "outcome": {
+      "status": "succeeded",
+      "resultSummary": "posted one comment",
+      "startedAt": "2026-12-16T10:00:30.000Z",
+      "finishedAt": "2026-12-16T10:00:30.500Z"
+    }
+  },
+  "signature": {
+    "alg": "ES256",
+    "value": "qcqc6NkiSK4B29R5oxIwAAybE9OjRfOxbcG1r4DeltzIIcK3o8UkOsUo_dZSdVb4ETLDsJHri0OnI8WT0zG30g"
+  }
+}

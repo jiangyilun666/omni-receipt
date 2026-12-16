@@ -55,7 +55,7 @@ export async function generateKeyPair(): Promise<KeyPair> {
 export async function signMessage(message: Uint8Array | string, privateKeyJwk: PrivateKeyJwk): Promise<string> {
   const key = await subtle().importKey('jwk', privateKeyJwk as unknown as JsonWebKey, IMPORT_PARAMS, false, ['sign']);
   const data = typeof message === 'string' ? utf8Bytes(message) : message;
-  return base64UrlEncode(new Uint8Array(await subtle().sign(ES256_PARAMS, key, data)));
+  return base64UrlEncode(new Uint8Array(await subtle().sign(ES256_PARAMS, key, data as BufferSource)));
 }
 
 export type VerifyMessageResult = { ok: true } | { ok: false; reason: 'key-invalid' | 'signature-invalid' };
@@ -76,7 +76,7 @@ export async function verifyMessage(
   }
   try {
     const data = typeof message === 'string' ? utf8Bytes(message) : message;
-    const valid = await subtle().verify(ES256_PARAMS, key, signature, data);
+    const valid = await subtle().verify(ES256_PARAMS, key, signature as BufferSource, data as BufferSource);
     return valid ? { ok: true } : { ok: false, reason: 'signature-invalid' };
   } catch {
     return { ok: false, reason: 'signature-invalid' };

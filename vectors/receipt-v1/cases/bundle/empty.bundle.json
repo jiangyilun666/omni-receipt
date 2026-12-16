@@ -1,0 +1,17 @@
+{
+  "bundleVersion": 1,
+  "receipts": [],
+  "keys": {
+    "issuers": [
+      {
+        "keyId": "test-issuer-key",
+        "publicKeyJwk": {
+          "kty": "EC",
+          "crv": "P-256",
+          "x": "RdlJfExsaqqxZplhhBUROfRubtVOXY-OmRqtivKNZqg",
+          "y": "7nMNzUMZcpaMCADlnslI2F8D7CUE39SqV7QD7mph9VI"
+        }
+      }
+    ]
+  }
+}

@@ -1,0 +1,56 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "omni-receipt Portable Proof Bundle (bundleVersion 1)",
+  "description": "Structural JSON Schema for a portable proof bundle, as defined by SPEC.md of omni-receipt 0.2.x. Provided for tooling and editor support. The normative validator is the reference library (verifyReceiptBundle): this schema cannot check receipt signatures, chain continuity or trust. A bundle is schema-valid even when its embedded keys are untrusted; trust requires the caller to pin keys. receipts has minItems 1 because an empty bundle is rejected (bundle-empty) by verifyReceiptBundle. Key entries intentionally forbid a private 'd' member. Additional members are allowed at every level.",
+  "type": "object",
+  "required": ["bundleVersion", "receipts", "keys"],
+  "properties": {
+    "bundleVersion": { "const": 1 },
+    "receipts": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "receipt.schema.json" }
+    },
+    "keys": {
+      "type": "object",
+      "required": ["issuers"],
+      "properties": {
+        "issuers": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/keyEntry" }
+        },
+        "approvers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/keyEntry" }
+        }
+      },
+      "additionalProperties": true
+    },
+    "createdAt": { "$ref": "receipt.schema.json#/$defs/timestamp" },
+    "note": { "type": "string" }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "keyEntry": {
+      "type": "object",
+      "required": ["keyId", "publicKeyJwk"],
+      "properties": {
+        "keyId": { "type": "string", "minLength": 1 },
+        "publicKeyJwk": {
+          "type": "object",
+          "required": ["kty", "crv", "x", "y"],
+          "properties": {
+            "kty": { "const": "EC" },
+            "crv": { "const": "P-256" },
+            "x": { "type": "string", "minLength": 1 },
+            "y": { "type": "string", "minLength": 1 }
+          },
+          "not": { "required": ["d"] },
+          "additionalProperties": true
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}

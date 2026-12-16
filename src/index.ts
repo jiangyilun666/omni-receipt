@@ -1,10 +1,11 @@
 /**
- * omni-receipt — Agent Action Receipts (v0.1, proposed primitive).
+ * omni-receipt — Agent Action Receipts (v0.2, proposed primitive; format version 1).
  *
  * A receipt is a portable, offline-verifiable, dual-signed JSON record of what an
  * AI agent was authorised to do and what it did. Zero runtime dependencies;
  * WebCrypto ECDSA P-256 (ES256) and SHA-256; runs on Node >= 22.18 / 24, in
- * browsers and in edge workers.
+ * browsers and in edge workers. The CLI (`omni-receipt`) is the only Node-only
+ * entry point and is not exported from this browser-safe module graph.
  */
 export * from './types.ts';
 
@@ -39,9 +40,53 @@ export {
   RECEIPT_SIGNATURE_PREFIX,
   issueReceipt,
   nextChainLink,
+  receiptBodyDigest,
   receiptDigest,
   receiptSigningMessage,
   verifyReceipt,
   verifyReceiptChain,
 } from './receipt.ts';
 export type { IssueReceiptInput, OutcomeInput } from './receipt.ts';
+
+export * from './bundle.ts';
+
+export {
+  DEFAULT_REPLAY_KEY_PREFIX,
+  checkFreshness,
+  createReplayGuard,
+  isFresh,
+  receiptReplayKeys,
+} from './replay.ts';
+export type {
+  FreshnessBasis,
+  FreshnessErrorCode,
+  FreshnessIssue,
+  FreshnessOptions,
+  FreshnessResult,
+  ReplayCheck,
+  ReplayErrorCode,
+  ReplayGuard,
+  ReplayGuardOptions,
+  ReplayIssue,
+  ReplayStore,
+} from './replay.ts';
+
+export {
+  CONFORMANCE_LEVELS,
+  referenceConformanceImplementation,
+  runConformanceVectors,
+} from './conformance.ts';
+export type {
+  ConformanceCase,
+  ConformanceCaseKind,
+  ConformanceCaseReport,
+  ConformanceExpect,
+  ConformanceImplementation,
+  ConformanceKeyEntry,
+  ConformanceLevel,
+  ConformanceLevelReport,
+  ConformanceManifest,
+  ConformanceReport,
+  ConformanceVectors,
+  RunConformanceOptions,
+} from './conformance.ts';

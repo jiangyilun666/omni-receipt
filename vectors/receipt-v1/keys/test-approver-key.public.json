@@ -1,0 +1,14 @@
+{
+  "name": "test-approver-key",
+  "role": "approver",
+  "keyId": "test-approver-key",
+  "keyFingerprint": "43ae3256a7901fe5cee2f62effb5329da48da84000dd82bc6ec8ed98e255ea9f",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed key for omni-receipt conformance vectors and local demos. Never use it in production.",
+  "publicKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "l6RROp0WJ5pOYKgpF3i-WLCEMIVl6S0lc-KBTTSLAE8",
+    "y": "jCZAZ9nV5o3vEsv0e1d_XJSAGa1wSarAlbWMY9t3PGA"
+  }
+}

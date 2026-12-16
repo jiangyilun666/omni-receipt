@@ -4,8 +4,8 @@
  * The body names the issuer, actor, action, policy decision, outcome and optionally
  * an approval attestation, chain link, audit anchor and display data. It stores the
  * SHA-256 fingerprint of the parameters, never the parameters. The issuer signs the
- * UTF-8 string `"omni-receipt-v1:receipt:" + receiptDigest(body)` with ES256. Format
- * rules are normative in SPEC.md §5–§7.
+ * UTF-8 string `"omni-receipt-v1:receipt:" + receiptBodyDigest(body)` with ES256.
+ * Format rules are normative in SPEC.md §5–§7.
  */
 import { approvalBindingIssues, validateApprovalAttestation, verifyApproval } from './approval.ts';
 import { fingerprint, isSha256Hex, paramsFingerprint } from './hash.ts';
@@ -44,9 +44,24 @@ function defined(source: object | undefined, keys: readonly string[]): Record<st
 }
 
 /**
- * SHA-256 hex of canonicalJson(body). Accepts a receipt body or a whole receipt (its
- * `body` is used). Previous receipts link to this value via chain.prevReceipt and
- * the issuer signature commits to it.
+ * SHA-256 hex of canonicalJson(body) when the caller knows it holds a receipt BODY.
+ * Because SPEC §2 allows extra members, a body may legitimately contain objects
+ * named `body` and `signature`; this function hashes the whole value unconditionally,
+ * which is what §2.2/§6.2 require. Issuance, verification and chain linking use this.
+ */
+export function receiptBodyDigest(body: ReceiptBody): string {
+  return fingerprint(body);
+}
+
+/**
+ * Convenience helper: SHA-256 hex of canonicalJson(body), accepting either a receipt
+ * body or a whole receipt (in which case its `body` member is used).
+ *
+ * AMBIGUITY (documented, SPEC §15): the whole-receipt form is detected by the
+ * presence of object `body` and `signature` members. Since extra members are allowed,
+ * a signed BODY that itself carries extra object members named `body` and `signature`
+ * is misread by this helper. Verifiers and chain logic therefore use
+ * `receiptBodyDigest(body)`; when you hold a body, prefer that function.
  */
 export function receiptDigest(receiptOrBody: Receipt | ReceiptBody): string {
   const candidate: unknown = receiptOrBody;
@@ -223,7 +238,7 @@ export async function issueReceipt(input: IssueReceiptInput): Promise<Receipt> {
   if (Date.parse(finishedAt) < Date.parse(startedAt)) {
     throw new RangeError('issueReceipt: outcome.finishedAt must not be before outcome.startedAt');
   }
-  const digest = receiptDigest(body);
+  const digest = receiptBodyDigest(body);
   return { body, signature: { alg: SIGNATURE_ALG, value: await signMessage(receiptSigningMessage(digest), privateKeyJwk) } };
 }
 
@@ -272,7 +287,7 @@ export async function verifyReceipt(receipt: unknown, options: VerifyReceiptOpti
     checks.approvalPresent = rawBody.approval !== undefined;
     const body = rawBody as unknown as ReceiptBody;
     try {
-      digest = receiptDigest(body);
+      digest = receiptBodyDigest(body);
     } catch {
       checks.structure = false;
       errors.push({ code: 'invalid-body', path: 'body', message: 'receipt body is not canonicalizable JSON data' });
@@ -380,7 +395,7 @@ export function nextChainLink(previous: Receipt | null, chainId: string): ChainL
   }
   const chain = previous.body.chain;
   if (chain.chainId !== chainId) throw new Error('nextChainLink: chainId does not match the previous receipt');
-  return { chainId, seq: (chain.seq as number) + 1, prevReceipt: receiptDigest(previous.body) };
+  return { chainId, seq: (chain.seq as number) + 1, prevReceipt: receiptBodyDigest(previous.body) };
 }
 
 /**
@@ -407,13 +422,13 @@ export async function verifyReceiptChain(receipts: unknown, options: VerifyRecei
     let expectedPrev: string | null;
     if (start === 1) {
       if (opts.prevDigest !== undefined && opts.prevDigest !== null) {
-        errors.push({ index: 0, code: 'chain-start-invalid', message: 'prevDigest must be omitted or null when start is 1' });
+        errors.push({ index: -1, code: 'chain-start-invalid', message: 'prevDigest must be omitted or null when start is 1' });
         return { ok: false, checked, errors };
       }
       expectedPrev = null;
     } else {
       if (!isSha256Hex(opts.prevDigest)) {
-        errors.push({ index: 0, code: 'chain-start-unanchored', message: 'verifying a slice that starts after seq 1 requires prevDigest (the digest of the preceding receipt)' });
+        errors.push({ index: -1, code: 'chain-start-unanchored', message: 'verifying a slice that starts after seq 1 requires prevDigest (the digest of the preceding receipt)' });
         return { ok: false, checked, errors };
       }
       expectedPrev = opts.prevDigest;

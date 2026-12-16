@@ -1,0 +1,44 @@
+{
+  "body": {
+    "version": 1,
+    "id": "chain-badprev-0002",
+    "issuedAt": "2026-12-16T10:00:02.000Z",
+    "issuer": {
+      "keyId": "test-issuer-key",
+      "id": "acme-agent-host",
+      "name": "Acme agent host"
+    },
+    "actor": {
+      "type": "agent",
+      "id": "agent-ada",
+      "name": "Ada"
+    },
+    "action": {
+      "service": "github",
+      "action": "issue.comment",
+      "resource": "acme/web#73",
+      "paramsFingerprint": "41adc38fbf1d53e436917bd3b40ff4362e1fd0c40a5d74fc9e3cc6ed59f4136c"
+    },
+    "decision": {
+      "decision": "auto-approved",
+      "risk": "low",
+      "reversibility": "reversible",
+      "policyId": "policy.issue.comment"
+    },
+    "outcome": {
+      "status": "succeeded",
+      "resultSummary": "posted comment 2",
+      "startedAt": "2026-12-16T10:00:02.000Z",
+      "finishedAt": "2026-12-16T10:00:02.000Z"
+    },
+    "chain": {
+      "chainId": "chain-acme-2026-12",
+      "seq": 2,
+      "prevReceipt": "c93dfb1babf0254467e225eae44111e530daca3668700320055c439193b0ca6a"
+    }
+  },
+  "signature": {
+    "alg": "ES256",
+    "value": "mJMSq3y3g3xHdR4r14OdE5rOyUsKY66-pak2urme_Vga7s69Rkv5CB2XCSmXm06ddrcqHJCTirQ-OHgUhdcIZw"
+  }
+}

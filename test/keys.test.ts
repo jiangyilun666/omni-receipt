@@ -29,7 +29,7 @@ test('generateKeyPair exports a P-256 JWK pair with a derived keyId', async () =
   assert.equal(keyIdFromPublicKeyJwk({ ...pub, alg: 'ES256', key_ops: ['verify'], ext: true }), keyId);
   const second = await generateKeyPair();
   assert.notEqual(second.keyId, keyId);
-  assert.throws(() => keyIdFromPublicKeyJwk({ ...pub, crv: 'P-384' }), /P-256/);
+  assert.throws(() => keyIdFromPublicKeyJwk({ ...pub, crv: 'P-384' } as never), /P-256/);
 });
 
 test('signMessage emits a raw 64-byte ES256 signature, verifies, and is randomized', async () => {
@@ -71,7 +71,7 @@ test('verifyMessage fails closed without throwing on malformed keys and signatur
   }
   const raw = base64UrlDecode(signature) as Uint8Array;
   const tampered = new Uint8Array(raw);
-  tampered[10] ^= 0x01;
+  tampered[10] = (tampered[10] as number) ^ 0x01;
   assert.deepEqual(await verifyMessage(message, base64UrlEncode(tampered), signer.publicKeyJwk), { ok: false, reason: 'signature-invalid' });
 });
 

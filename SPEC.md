@@ -1,9 +1,15 @@
-# omni-receipt — specification (v0.1)
+# omni-receipt — specification (v0.2, format version 1)
 
-Status: **proposed open format, version 0.1**. This document is normative for `omni-receipt`
-0.1.x; the test suite checks the behaviour described here. It is not an IETF/ISO/W3C standard,
-has not been through independent security review, and no adoption is claimed. The key words
-MUST, MUST NOT, SHOULD and MAY are used in the usual requirements sense.
+Status: **proposed open format, package version 0.2, format version 1**. This document is
+normative for `omni-receipt` 0.2.x; the test suite and the committed conformance vectors check the
+behaviour described here. It is not an IETF/ISO/W3C standard, has not been through independent
+security review, and no adoption is claimed. The key words MUST, MUST NOT, SHOULD and MAY are used
+in the usual requirements sense.
+
+Format version 1 (the receipt wire format and approval attestation) is **unchanged from 0.1.0**.
+The 0.2 additions are separate or additive: proof bundles (a new container, `bundleVersion: 1`),
+verifier-policy replay/freshness helpers, conformance vectors, structural JSON Schemas, a
+reference CLI and governance docs. See §15 for the change list.
 
 ## 1. Scope and status
 
@@ -15,13 +21,19 @@ This specification defines:
 3. **Receipt chains**: optional `chainId` / `seq` / `prevReceipt` links that let receipts form
    an append-only hash-linked ledger.
 4. **Verification**: the offline algorithm and the closed error vocabulary.
+5. **Portable proof bundles** (§10): a separate JSON container carrying receipts plus embedded
+   public keys, with explicit trust semantics. Bundles do not change the receipt format.
+6. **Replay and freshness helpers** (§11): verifier-policy building blocks that are explicitly
+   *not* properties of the signature.
+7. **Conformance vectors, schemas and the reference CLI** (§12): the machine-checkable
+   artefacts and reference tooling that accompany the format.
 
 Version 1 fixes the algorithms to SHA-256 and ECDSA P-256 with SHA-256 (JWA `ES256`). There is
-no algorithm negotiation or agility in v0.1; a verifier that sees another `alg`, another body
-`version` or a non-P-256 key MUST reject. Changing any of these rules requires a new version and
-a new signing prefix.
+no algorithm negotiation or agility in v1; a verifier that sees another `alg`, another body
+`version` or a non-P-256 key MUST reject. Changing any of these rules requires a new format
+version and a new signing prefix (`GOVERNANCE.md`).
 
-Out of scope (§10): policy decisions, identity/KYC, key discovery, revocation, transparency logs,
+Out of scope (§13): policy decisions, identity/KYC, key discovery, revocation, transparency logs,
 trusted timestamping, storage, transport, encryption, sandboxing, and any network interaction.
 
 ## 2. Conventions
@@ -41,7 +53,7 @@ trusted timestamping, storage, transport, encryption, sandboxing, and any networ
 - **Ids** (`id`, `approvalId`, `chainId`, key ids) are non-empty strings. Generators SHOULD use a
   UUIDv4 for receipt/approval ids; verifiers MUST NOT require UUID syntax.
 - **Members not defined here** MAY be present. Inside `body` or an approval `payload` they are
-  covered by the signature and canonical digest; v0.1 verifiers MUST ignore their meaning and
+  covered by the signature and canonical digest; v1 verifiers MUST ignore their meaning and
   MUST NOT reject solely because of them. Extra members on the envelope or `signature` are not
   signed and MUST NOT be relied on. Objects MUST NOT contain duplicate members; behaviour on
   JSON text with duplicates is implementation-defined and not interoperable.
@@ -68,7 +80,8 @@ fingerprint. The reference implementation deliberately diverges for non-JSON inp
 closed instead of coercing `undefined`/`NaN` to `null` or omitting properties. Key sorting,
 whitespace and number/string rules align with RFC 8785 (JCS) for ordinary JSON data, but this
 document does not claim full JCS conformance (input validity and lone-surrogate handling are not
-specified further here).
+specified further here). The committed `canonical` vectors in `vectors/receipt-v1/` pin concrete
+examples, including `-0`, `1e21`, `1e-7`, lone surrogates and UTF-16 key order.
 
 ### 2.2 Fingerprints, digests and signed messages
 
@@ -81,13 +94,22 @@ specified further here).
 | `receiptSigningMessage(digest)` | UTF-8 of `"omni-receipt-v1:receipt:" + digest` |
 
 `body` is the receipt's complete signed object, including any embedded approval, chain link,
-audit anchor and display data. `payload` is the approval's complete signed object.
+audit anchor and display data. `payload` is the approval's complete signed object. The digest
+always covers the whole body (including extra members, §2): a verifier MUST NOT probe the value
+for envelope-shaped members and hash a nested object instead. A body may legally contain extra
+object members named `body` and `signature`; they are ordinary signed members. The reference
+implementation hashes the complete body directly with `receiptBodyDigest(body)` (an alias of
+`fingerprint(body)`) in issuance, verification and chain linking. The convenience helper
+`receiptDigest(receiptOrBody)` accepts a receipt or a body and detects the receipt form by object
+`body` and `signature` members; that heuristic is ambiguous for such a body, so callers holding a
+body should use `receiptBodyDigest`. This is pinned by the
+`receipt-extra-envelope-like-members` vector.
 
 ## 3. Keys and signatures
 
 - **Keys** are ECDSA keys on NIST P-256, carried as JWK (`kty: "EC"`, `crv: "P-256"`, `x`, `y`;
   private key adds `d`). Extra JWK members are ignored for key material. A private key MUST NOT
-  appear in a receipt, approval attestation, chain or verification result.
+  appear in a receipt, approval attestation, chain, bundle or verification result.
 - **Signature envelope** is `{ "alg": "ES256", "value": "<base64url>" }`. `alg` MUST be `"ES256"`.
   `value` MUST decode to exactly 64 bytes.
 - **Signature bytes** are the IEEE-P1363 concatenation `r || s`, 32-byte big-endian each, not
@@ -105,7 +127,8 @@ audit anchor and display data. `payload` is the approval's complete signed objec
   verifier MUST derive trust from the pinned public key it was given, NOT from a key id. A
   verifier MAY additionally require the expected label (`expectedIssuerKeyId` /
   `expectedApproverKeyId`). The helper `keyIdFromPublicKeyJwk` derives a default label:
-  `SHA-256(canonicalJson({ crv: "P-256", kty: "EC", x, y }))`.
+  `SHA-256(canonicalJson({ crv: "P-256", kty: "EC", x, y }))`. §10 defines when a string pin is a
+  trust anchor (only when it is this fingerprint).
 
 The reference implementation uses WebCrypto (`globalThis.crypto.subtle`) for keys and signatures
 and a synchronous, dependency-free SHA-256/canonical JSON for hashing. It imports no `node:crypto`
@@ -144,7 +167,8 @@ links the approver.
 An approval attestation is **not single-use** and does not bind an issuer, a receipt id or the
 outcome: the same valid attestation may be embedded in several receipts, and an issuer may reuse
 it for repeated claims of the same action. Verifiers that need single-use MUST track `approvalId`
-or the approval digest themselves; v0.1 defines no state.
+or the approval digest themselves; state is not part of the signature (§11 offers an optional
+helper).
 
 The approval is valid for an action when:
 
@@ -155,7 +179,7 @@ The approval is valid for an action when:
 
 Rules 1–3 are checked by `verifyReceipt` using the receipt's own timestamps; rule 4 uses the
 `now` option (default: current clock). `approvedAt` MAY be after `now` if a verifier chooses a
-historical evaluation time; v0.1 does not reject future-dated approvals beyond rule 2. Clock skew
+historical evaluation time; v1 does not reject future-dated approvals beyond rule 2. Clock skew
 is the verifier's policy concern. `issueApprovalAttestation` creates `approvedAt` (default `now`)
 and `expiresAt` (default `approvedAt + 15 minutes`) and rejects `expiresAt <= approvedAt`.
 `issueReceipt` rejects an embedded approval that is malformed, unbound, or violates rules 1–3; it
@@ -272,7 +296,8 @@ approverKeyId? }, errors }` where `timestamps` is the window (`approvedAt < expi
 3. **Structure.** Validate every required body field and closed value set of §5.1 (`invalid-body`,
    with `path`); validate the signature envelope per §3 (`invalid-signature`); validate `chain`
    and `auditAnchor` format when present. Collect all issues; if any, stop.
-4. **Digest.** Compute `digest = receiptDigest(body)`. If canonicalization fails, report
+4. **Digest.** Compute `digest = receiptDigest(body) = SHA-256(canonicalJson(body))` over the
+   whole body (never by unwrapping a nested `body` member). If canonicalization fails, report
    `invalid-body` and stop. Set `checks.digest = true`.
 5. **Issuer signature.** Verify the signature over `receiptSigningMessage(digest)` with
    `issuerPublicKeyJwk`. Invalid key → `issuer-key-invalid`; failed verification →
@@ -336,6 +361,10 @@ approval; `ok` iff no issues.
 | `chain-prev-mismatch` | `body.chain.prevReceipt` differs from the expected previous digest |
 | `internal-error` | an unexpected exception was caught; the input is rejected |
 
+This vocabulary is closed for receipt and approval verification in format v1; new codes are added
+only for new artefacts/helpers under their own documentation (§10, §11) so the receipt vocabulary
+does not change meaning. Bundle-specific codes are listed in §10.5; replay/freshness codes in §11.
+
 ## 7. Receipt chains
 
 A receipt MAY carry `body.chain = { chainId, seq, prevReceipt }`.
@@ -369,6 +398,9 @@ A receipt MAY carry `body.chain = { chainId, seq, prevReceipt }`.
   number of receipts fully verified before the first failure (or all of them); chain-level option
   errors use `index: -1`; receipt/chain errors carry the failing array index and, when readable,
   the receipt's `seq`. An empty array with valid options is `{ ok: true, checked: 0, errors: [] }`.
+  Chain-level option errors are `chain-start-invalid` and `chain-start-unanchored`; in 0.1.0 the
+  reference implementation reported these two with `index: 0` while this section said `-1`; 0.2.0
+  corrected the implementation to `-1` (§15).
 - What chains prove: given a trusted head (or an anchored `prevDigest`), the listed receipts are
   authentic, in order and linked. They do **not** prove completeness: an issuer can omit a tail,
   present a prefix, fork, or build another chain with the same `chainId`. Detect that with a
@@ -385,10 +417,13 @@ A receipt MAY carry `body.chain = { chainId, seq, prevReceipt }`.
   guessed and confirmed by recomputing the fingerprint. Never fingerprint secrets.
 - `display.summary` / `display.redactedParams` are signed by the issuer but not bound to the
   fingerprint; verify approval binding only against `paramsFingerprint`.
-- Receipts and approvals are not encrypted. Anyone holding one sees all signed fields, the public
-  key labels, fingerprints and timestamps. Transport/at-rest confidentiality is the host's job.
+- Receipts, approvals and bundles are not encrypted. Anyone holding one sees all signed fields,
+  the public key labels, fingerprints and timestamps; a bundle additionally exposes its embedded
+  public keys and any `note`. Transport/at-rest confidentiality is the host's job.
 - Private keys are never embedded; the caller is responsible for key storage, rotation and access
-  control.
+  control. Bundles MUST NOT carry private key material (`d`); the reference verifier rejects a
+  bundle that does, and `createReceiptBundle` refuses such input. The CLI rejects private key
+  files where public keys are expected and never echoes their content.
 
 ## 9. Interoperability notes
 
@@ -405,34 +440,338 @@ A receipt MAY carry `body.chain = { chainId, seq, prevReceipt }`.
   formatting, string escaping and UTF-16 key ordering, and must use P-256/SHA-256 with IEEE-P1363
   signatures. The test suite includes a cross-check against OpenSSL via `node:crypto` (tests
   only) showing that signatures produced on either side verify on the other in IEEE-P1363 form.
-  Verification results are diagnostic; cross-implementation agreement is defined by the format
-  and rules above, not by test vectors shipped in 0.1.0 (none are shipped yet).
+- Cross-implementation agreement is defined by the format and rules above, and is exercised by
+  the committed conformance vectors (§12): an implementation may claim "passes Omni Receipt v1
+  test vectors" only by running that suite with the documented pass criteria. The JSON Schemas
+  are structural tooling aids, not the normative validator. Verification results are diagnostic;
+  no conformance claim substitutes for review or adoption.
 - Version/algorithm agility is intentionally absent; adding it is a v2 change with new prefixes.
 
-## 10. Non-goals and open questions
+## 10. Portable proof bundles (bundleVersion 1)
 
-**Non-goals for v0.1:** policy evaluation or enforcement; proving an action's real-world
-occurrence or correctness; identity, KYC, PKI, key discovery; revocation, rotation,
-transparency logs, trusted timestamps; preventing replay or ensuring freshness without verifier
-policy; chain completeness/fork prevention; secret redaction; encryption or access control;
-storage, transport or UI; compliance certification or standardisation.
+A **bundle** is a separate JSON artefact (never embedded in a receipt body) that packages
+receipts together with the public keys needed to check them. It is a convenience container for
+transport/archiving, **not a trust anchor**. Its format is its own versioned surface
+(`bundleVersion`), separate from format version 1 receipts.
+
+```json
+{
+  "bundleVersion": 1,
+  "receipts": [ { "body": { "...": "ReceiptBody" }, "signature": { "alg": "ES256", "value": "..." } } ],
+  "keys": {
+    "issuers": [ { "keyId": "<label carried in body.issuer.keyId>", "publicKeyJwk": { "kty": "EC", "crv": "P-256", "x": "...", "y": "..." } } ],
+    "approvers": [ { "keyId": "<label carried in approval.payload.approver.keyId>", "publicKeyJwk": { "kty": "EC", "crv": "P-256", "x": "...", "y": "..." } } ]
+  },
+  "createdAt": "2026-12-16T10:05:00.000Z",
+  "note": "optional informational string"
+}
+```
+
+### 10.1 Fields
+
+| Field | Type | Required | Rule |
+| --- | --- | --- | --- |
+| `bundleVersion` | number | yes | MUST be `1` |
+| `receipts` | array | yes | non-empty array of receipts (§5); an empty bundle is rejected (`bundle-empty`) |
+| `keys` | object | yes | `{ issuers: KeyEntry[], approvers?: KeyEntry[] }`; at least one issuer key for a well-formed bundle |
+| `keys.issuers[]` | object | yes | `{ keyId: non-empty string, publicKeyJwk }`; receipts are matched to issuer keys by `keyId` |
+| `keys.approvers[]` | object | no | `{ keyId: non-empty string, publicKeyJwk }`; required (as a set) for embedded approvals |
+| `publicKeyJwk` | object | yes | P-256 public JWK (`kty: "EC"`, `crv: "P-256"`, `x`, `y`); MUST NOT contain `d`; extra standard JWK members are ignored |
+| `createdAt` | timestamp | no | canonical UTC timestamp |
+| `note` | string | no | informational; not signed |
+
+Extra members are allowed at every level and ignored. `keyId` on a key entry is the label used to
+match it to the receipt/approval; it is **not** trusted and MUST NOT be used as a trust anchor by
+itself.
+
+### 10.2 Verification algorithm (`verifyReceiptBundle`)
+
+`verifyReceiptBundle(bundle, options)` accepts untrusted input, MUST NOT throw, and proceeds:
+
+1. **Bundle shape.** `bundle` must be an object with `bundleVersion === 1`, `receipts` an array,
+   `keys` an object, `keys.issuers` an array, optional `keys.approvers` an array, valid optional
+   `createdAt` (canonical timestamp) and `note` (string). Each key entry needs a non-empty
+   `keyId` and an object `publicKeyJwk`; a key entry containing `d` is rejected. Any violation is
+   `invalid-bundle` (stop). An empty `receipts` array is `bundle-empty` (stop).
+2. **Options.** `trustedIssuerKeys` / `trustedApproverKeys` (if present) must be arrays of public
+   P-256 JWKs (no `d`) or non-empty strings; `now` (if present) must be a parseable time; a
+   malformed option is `invalid-options` (stop). `now` is evaluated even when no approval is
+   present.
+3. **Per receipt.** Let `issuerLabel = body.issuer.keyId` (when readable) and, if an approval is
+   present, `approverLabel = approval.payload.approver.keyId` (when readable).
+   - Candidate issuer keys are the embedded entries with `keyId === issuerLabel`; candidate
+     approver keys are the embedded entries with `keyId === approverLabel`.
+   - If the envelope is too malformed to read an issuer label, the receipt is verified with the
+     verifier's own structural errors (using the first embedded issuer key or none).
+   - If no embedded issuer key carries `issuerLabel`, the receipt fails with
+     `issuer-key-unknown` and is not verified further.
+   - If an approval is present and no embedded approver key carries `approverLabel`, the receipt
+     is verified without an approver key (so approval structure errors still surface), and an
+     `approver-key-missing` result is reported as `approver-key-unknown`.
+   - Otherwise the receipt is checked as in §6 with each candidate issuer/approver key
+     combination (with the caller's `now`, `requireApproval`, `expectedIssuerKeyId`,
+     `expectedApproverKeyId` passed through). If several embedded keys share a label, a
+     combination that verifies (`ok: true`) is accepted; candidate choice is not specified
+     beyond accepting any verifying combination.
+   - Per-receipt result: `{ index, ok, trusted, issuerKeyId?, approverKeyId?,
+     issuerKeyPinned, approverKeyPinned, checks, digest?, errors }`. `approverKeyPinned` is
+     `null` when no approval is present; `checks` is the §6.1 structure. `digest` is the
+     receipt digest when computable.
+4. **Chain continuity.** If any receipt carries `body.chain`, then all receipts must form one
+   chain: every receipt must have a chain link (`chain-missing` otherwise); `seq` must equal
+   `chainStart + index` (`chain-seq-mismatch`); all must share the first receipt's `chainId`
+   (`chain-id-mismatch`); `prevReceipt` must equal the previous digest, with `null` for the first
+   receipt when `chainStart = 1` or the 64-hex `chainPrevDigest` when `chainStart > 1`
+   (`chain-prev-mismatch`). Chain checks are performed only when every receipt verified on its
+   own; the first continuity failure is added to that receipt's `errors` and stops the chain
+   walk. Chain option errors (`chain-start-invalid`, `chain-start-unanchored`) are top-level
+   `errors` and stop the chain check. A bundle with no chain links has no chain check.
+5. **Trust.** Trust is computed separately from verification and is **never** implied by
+   `ok: true`:
+   - An embedded key is **pinned** when a caller-supplied pin matches it: a JWK pin matches when
+     its key fingerprint `SHA-256(canonicalJson({crv:"P-256",kty:"EC",x,y}))` equals the
+     embedded key's fingerprint; a string pin matches only when the string equals that
+     fingerprint. (The default `keyId` produced by `generateKeyPair` is this fingerprint, so
+     pinning that keyId works; an arbitrary label never does.)
+   - `trust.issuerKeysPinned` is true only when every receipt's verifying issuer key is pinned.
+     `trust.approverKeysPinned` is true when every embedded approval's verifying approver key is
+     pinned (and no approver key is needed when no approval is present).
+   - `trust.trusted = ok AND issuerKeysPinned AND approverKeysPinned`.
+   - `trust.reason` is one of: `verification-failed` (ok is false), `all-signing-keys-pinned`
+     (trusted), `no-pinned-keys` (ok, but neither pin list supplied any key), `keys-unpinned`,
+     `issuer-key-unpinned`, or `approver-key-unpinned` (the corresponding keys were not pinned).
+   - Per-receipt `trusted = receipt.ok AND issuerKeyPinned AND (no approval OR approverKeyPinned)`.
+6. **Result.** `{ ok, trusted, trust: { trusted, reason, issuerKeysPinned, approverKeysPinned },
+   bundleVersion?, receipts, errors }`. `ok` is true iff there are no top-level errors and every
+   receipt has `ok: true`. Unexpected exceptions yield `ok: false`, `trusted: false`,
+   `trust.reason: 'verification-failed'` and an `internal-error` top-level error.
+
+### 10.3 Creating bundles (`createReceiptBundle`)
+
+`createReceiptBundle({ receipts, issuerKeys?, issuerPublicKeyJwk?, approverKeys?,
+approverPublicKeyJwk?, createdAt?, note? })` builds a bundle synchronously and throws
+`TypeError`/`RangeError` on invalid input. It:
+
+- requires a non-empty `receipts` array; each receipt must have object `body` and a
+  well-formed `signature` envelope (§3) and a body that is canonicalizable JSON data;
+- requires at least one issuer key; every receipt's `body.issuer.keyId` must be covered by a
+  supplied issuer key, and every embedded approval's readable `approver.keyId` by a supplied
+  approver key;
+- rejects private key material (`d`) in supplied keys and reduces public keys to the essential
+  `{ kty, crv, x, y }` fields;
+- defaults a key entry's `keyId` to its fingerprint when not supplied, de-duplicates identical
+  `(keyId, fingerprint)` pairs, normalizes `createdAt` to a canonical timestamp, and omits an
+  empty `approvers` array;
+- does **not** verify signatures and does not claim trust; verification is separate.
+
+### 10.4 What bundles prove
+
+With `ok: true` and `trusted: true`: every receipt verifies under keys the caller pinned, every
+embedded approval verifies under a pinned approver key, and (when present) the chain is
+continuous from the specified anchor. With `ok: true, trusted: false`: the bundle is internally
+consistent under its self-declared keys but says nothing about who controls them. Bundles do not
+add revocation, discovery, timestamping, completeness or truth, and the §7 limits on chains apply
+unchanged.
+
+### 10.5 Bundle-specific error codes
+
+| Code | Where | Raised when |
+| --- | --- | --- |
+| `invalid-bundle` | top-level | bundle shape/version/keys/createdAt/note malformed, or a key entry has private `d` |
+| `bundle-empty` | top-level | `receipts` is empty |
+| `invalid-options` | top-level | a pin array/entry or `now` is unusable |
+| `chain-start-invalid` / `chain-start-unanchored` | top-level | bad `chainStart` / missing `chainPrevDigest` for chain slices |
+| `issuer-key-unknown` | per receipt | no embedded issuer key has the receipt's `issuer.keyId` |
+| `approver-key-unknown` | per receipt | an approval is present and no embedded approver key has its `approver.keyId` (replaces `approver-key-missing` in that situation) |
+| `internal-error` | top-level | unexpected exception |
+
+Per-receipt verification errors reuse the §6.3 codes plus `chain-missing`,
+`chain-seq-mismatch`, `chain-id-mismatch`, `chain-prev-mismatch` for continuity.
+
+## 11. Replay and freshness (verifier policy helpers)
+
+Replay resistance and freshness are **not properties of the signature**. A receipt is a bearer
+artefact that can be copied and presented again; the approval window and execution ordering
+checked by `verifyReceipt` live in signed data, but whether *this verifier* has already accepted
+*a receipt* or finds it timely depends on state and on a clock, both outside the receipt. v1
+requires no state and defines no timestamp authority. The helpers below are optional, browser-safe
+policy building blocks; they do not verify signatures, do not run automatically, and persist
+nothing unless the host supplies a store/persist hook.
+
+### 11.1 Replay guard (`createReplayGuard`)
+
+`createReplayGuard({ store?, seen?, persist?, keyPrefix? })` returns a guard with
+`isConsumed(key)`, `consume(key)` and `consumeReceipt(receipt)`.
+
+- **Keys.** `consumeReceipt` derives `${keyPrefix}receipt:${body.id}` and, when
+  `body.approval.payload.approvalId` is a non-empty string, `${keyPrefix}approval:${approvalId}`.
+  `keyPrefix` defaults to `omni-receipt-v1:`. A receipt without a readable non-empty `body.id`
+  yields `invalid-replay-input`. `consume(key)` uses a literal caller-chosen key. The guard is
+  meant to be applied after successful verification.
+- **Check-and-consume.** All keys of a call are checked first. If any was already consumed, the
+  call returns `replayed: true`, `replayedKeys`, one `replay-detected` error per such key, and
+  adds **none** of the call's keys (no partial consumption of new keys). Otherwise each key is
+  added to the store.
+- **Store.** `store` is `{ has(key), add(key) }`; methods may be synchronous or async and may
+  throw. Without `store` an in-memory set is used, seeded from `seen` if provided (the built-in
+  store is process-local and lost on restart; `seen` is not merged into an explicit store). A
+  store error is reported as `replay-store-error`; keys already added before a failure are not
+  rolled back. `isConsumed` rejects on invalid input or store failure (it does not fail open).
+- **Persistence hook.** `persist(key)` is called once per newly consumed key after it is added;
+  if it throws, the result is `replay-store-error` for that key (the key may already be in the
+  store). Cross-process atomicity and durability are the host's responsibility.
+- **Result.** `{ ok, replayed, keys, replayedKeys, errors }`; `ok` is true iff there are no
+  errors. Codes: `replay-detected`, `invalid-replay-input`, `replay-store-error`.
+
+### 11.2 Freshness (`checkFreshness`, `isFresh`)
+
+`checkFreshness(receipt, { now?, maxAgeMs, basis?, maxClockSkewMs? })` returns
+`{ fresh, ageMs?, basis?, timestamp?, errors }`; `isFresh` returns the boolean only. `now`
+defaults to the current clock; `maxAgeMs` is required, finite and ≥ 0; `basis` selects the signed
+timestamp: `issuedAt` (default), `outcome.startedAt` or `outcome.finishedAt`; `maxClockSkewMs`
+(default 0) tolerates a signed timestamp slightly in the future. The selected timestamp MUST be a
+canonical timestamp (§2). With `ageMs = now - timestamp`:
+
+- fresh iff `-maxClockSkewMs <= ageMs <= maxAgeMs`;
+- `ageMs > maxAgeMs` → `stale-receipt`; `ageMs < -maxClockSkewMs` → `future-dated-receipt`;
+- invalid options → `invalid-freshness-options`; unreadable receipt/body/timestamp →
+  `invalid-receipt`.
+
+Both never throw. The timestamp is an issuer assertion, not trusted time; apply freshness after
+`verifyReceipt`. Freshness does not make a receipt single-use and the replay guard does not make
+an old receipt fresh.
+
+## 12. Conformance vectors, JSON Schemas and the reference CLI
+
+### 12.1 Conformance vectors
+
+`vectors/receipt-v1/` is the committed suite for format version 1: manifest
+`omni-receipt-conformance`, suite version `1.0.0`, format version `1`, currently 80 cases and 42
+fixture files. It covers canonical JSON/hashes, valid and invalid receipts, approval attestations,
+chains, bundles and issuance, using fixed **test-only** keys (committed private halves; never for
+production). `manifest.json` carries the keys, cases, options, expectations and
+`schemaExpectations`; `cases/` holds the fixtures; `vectors/receipt-v1/README.md` is the normative
+description of the suite format, the pass criteria and how to add cases or run the suite from
+another language.
+
+Pass criteria (summary; the README is authoritative): canonical output and hash must match;
+for receipt/approval/bundle/issue cases `ok` and the **set** of distinct error codes must match
+the recorded values; chain cases additionally compare `checked` and the first error's index and
+(optionally) seq; bundle cases additionally compare `trusted` and `trust.reason`; recorded
+digests must match; a failing case must list at least one error code. Error order, messages and
+check flags are not compared. The runner (`runConformanceVectors`, browser-safe, with a pluggable
+implementation adapter) and the CLI (`omni-receipt conformance [--vectors DIR] [--json]`) implement
+these criteria; the CLI exits 0 only when every case passes, 1 on mismatch, 2 when the suite
+cannot be loaded or is malformed.
+
+**Rule for claims:** an implementation may say "passes Omni Receipt v1 test vectors" only if it
+runs the committed suite as committed, with the documented pass criteria, and every case passes;
+a level claim requires all cases tagged with that level and every lower level (levels are
+cumulative and defined in `GOVERNANCE.md`). Passing the suite is a self-check of interoperability,
+not certification, an audit, or evidence of security/production readiness.
+
+### 12.2 JSON Schemas
+
+`schema/receipt.schema.json`, `schema/approval-attestation.schema.json` and
+`schema/receipt-bundle.schema.json` are JSON Schema draft 2020-12 descriptions of the v1
+receipt, approval attestation and bundle structures. They are **provided for tooling** (editors,
+linters, form filling, code generation) and reflect required fields, closed enums, timestamp /
+hex / signature patterns, chain `seq`/`prevReceipt` consistency, and the rule that a bundle key
+must not contain `d`. Extra members are allowed everywhere (`additionalProperties: true`) to match
+§2's forward-compatibility rule. They do **not** verify canonical JSON, digests, signatures,
+approval binding, time windows or trust, and JSON Schema `format` is an annotation. **The
+normative validator is the reference library**; the schemas are not a second source of truth. The
+repository tests check the schema files with a small test-only subset validator against the
+vector fixtures (`schemaExpectations`); that is a structural consistency check, not a claim of
+full JSON Schema conformance.
+
+### 12.3 Reference CLI
+
+The CLI is the only Node-only part of the package (`bin: omni-receipt`; shebang; imports
+`node:fs`/`node:path`/`node:url`). The library entry point remains browser-safe. The README's CLI
+reference is authoritative for flags; the commands are:
+
+| Command | Purpose |
+| --- | --- |
+| `keygen [--out-dir DIR] [--role issuer\|approver\|both] [--force] [--json]` | Generate P-256 pairs; write `<role>.public.json` / `<role>.private.json` (private mode 0600 where supported); print paths only; refuse to overwrite existing files without `--force`; never print key material |
+| `verify <receipt.json> --issuer <key.json> [--approver <key.json>] [--params <params.json>] [--now <iso>] [--require-approval] [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--json]` | Verify one receipt (§6) against pinned public keys |
+| `verify-chain <receipts.json> --issuer-key <key.json> [--approver-key <key.json>] [--now <iso>] [--start N] [--prev <digest>] [--require-approval] [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--json]` | Verify a chain (§7); file is a JSON array or `{ "receipts": [...] }` |
+| `verify-bundle <bundle.json> [--issuer-key <key.json>]... [--approver-key <key.json>]... [--now <iso>] [--require-approval] [--require-trusted] [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--chain-start N] [--chain-prev <digest>] [--json]` | Verify a bundle (§10); repeated `--issuer-key`/`--approver-key` pins; without pins it prints a warning to stderr and reports `trusted: false`; `--require-trusted` exits 1 unless trusted |
+| `inspect <receipt.json> [--json]` | Print fields and canonical digest without verifying; JSON output includes `verified: false` |
+| `digest <receipt.json>` | Print `receiptDigest` (accepts a receipt or a body) |
+| `conformance [--vectors DIR] [--json]` | Run the vector suite (§12.1) |
+
+Public key files may be a raw JWK, a `keygen` output file (`{ "publicKeyJwk": ... }`) or a wrapper
+with `keyId`/`keyFingerprint`; private key files, files containing `d`, and unparseable files are
+rejected. Exit codes: `0` success/verified; `1` verification failed, `--require-trusted` not
+satisfied, or inspect/digest could not evaluate the input; `2` usage error, I/O error, malformed
+input file, or unexpected internal error. `--issuer`/`--approver` are accepted aliases for
+`--issuer-key`/`--approver-key`. The CLI is a reference tool, not a hardened signing service; it
+has no issuing commands in 0.2 (issuing uses the library).
+
+## 13. Non-goals and open questions
+
+**Non-goals for v1:** policy evaluation or enforcement; proving an action's real-world occurrence
+or correctness; identity, KYC, PKI, key discovery; revocation, rotation, transparency logs,
+trusted timestamps; preventing replay or ensuring freshness without verifier policy; chain
+completeness/fork prevention; secret redaction; encryption or access control; storage, transport
+or UI; compliance certification or standardisation. Bundles, schemas, vectors and the CLI are
+convenience/interoperability artefacts and add no trust or security guarantee by themselves.
 
 **Open questions:** key discovery/rotation/revocation and how `keyId` should resolve to pinned
 keys; approval display UX (what the human actually saw) and whether a hash of that display should
 be added; multiple approvers / threshold approvals; multi-issuer co-signing and delegation
-chains; verifier policy profiles (freshness windows, trusted heads, replay caches); canonical
-test vectors and a conformance suite; JCS alignment/number edge cases; auditAnchor anchoring
-recipes; whether `display` should be moved outside the signed body or additionally bound to the
-params fingerprint; privacy-preserving commitments (e.g. salted fingerprints) while keeping exact
-equality verifiable; standardisation venue, if any.
+chains; verifier policy profiles (freshness windows, trusted heads, replay caches) and durable
+replay stores; JCS alignment/number edge cases; auditAnchor anchoring recipes and transparency
+witnessing; whether `display` should be moved outside the signed body or additionally bound to
+the params fingerprint; privacy-preserving commitments (e.g. salted fingerprints) while keeping
+exact equality verifiable; standardisation venue, if any. (Canonical test vectors, a conformance
+suite, JSON Schemas, a bundle container and verifier-policy helpers were open in 0.1 and are
+addressed in 0.2; they remain proposals, not standards.)
 
-## 11. Provenance, attribution and license
+## 14. Provenance, attribution and license
 
 - The canonical JSON and SHA-256 implementation is adapted from Omni's `src/core/lib/hash.ts` and
   the copies in omni-connector-contract / omni-trust (same output for JSON data).
 - The ES256 / P-256 / SHA-256 / IEEE-P1363 signature pattern follows omni-model-sign, re-expressed
   on WebCrypto so there is no `node:crypto` dependency.
 - The receipt format, approval attestation, chain rules, verification algorithm and API are new to
-  this package (v0.1.0, proposed).
+  this package (v0.1.0, proposed). Bundles, the conformance vectors/runner, JSON Schemas, the
+  replay/freshness helpers, the CLI and governance documents are new in 0.2.0. The vectors are
+  generated from the reference library using fixed test-only keys; they contain no third-party
+  test data.
 - `omni-receipt` is independent of and not affiliated with, endorsed by, or associated with The
   Omni Group. Licensed under Apache-2.0; see `LICENSE`.
+
+## 15. Changes in 0.2 (format v1 compatibility)
+
+- **Wire format unchanged.** No change to canonical JSON, SHA-256/digests, signing messages or
+  prefixes, ES256/IEEE-P1363 encoding, fields, closed value sets, approval binding/time rules,
+  receipt/approval/chain verification semantics or the receipt error vocabulary. Receipts and
+  approval attestations from 0.1.0 verify under 0.2.0 and vice versa.
+- **Fixed:** `verifyReceiptChain` now reports `chain-start-invalid` (non-null `prevDigest` with
+  `start: 1`) and `chain-start-unanchored` (`start > 1` without `prevDigest`) with `index: -1`, as
+  §7 always specified, instead of `0`. Receipts, signatures, digests and chain acceptance are
+  unaffected; only the diagnostic index changed. New vector cases pin it.
+- **Fixed:** in 0.1.0, `verifyReceipt`, `issueReceipt` and `nextChainLink` computed the receipt
+  digest through the public convenience helper `receiptDigest(receiptOrBody)`, which unwraps a
+  value that has object `body` and `signature` members. A receipt body that legitimately carries
+  extra members named `body` and `signature` (allowed and signed per §2) was therefore hashed as
+  the nested decoy: correctly signed receipts were rejected as `signature-invalid` and chain
+  links computed by `nextChainLink` committed to the wrong value. 0.2.0 hashes the complete body
+  directly with `receiptBodyDigest(body)` / `fingerprint(body)` in issuance, verification and
+  chain linking. The wire format is unchanged: receipts whose bodies do not contain those extra
+  members hash exactly as before, and the canonicalization/signing rules were not modified. The
+  ambiguous convenience helper `receiptDigest` is kept for compatibility with a documented caveat
+  (§2.2); new `receiptBodyDigest` is exported. Pinned by the new
+  `receipt-extra-envelope-like-members` vector and a regression test.
+- **Added (additive):** proof bundles (§10), replay/freshness helpers (§11), conformance vectors
+  and runner, JSON Schemas, the reference CLI, and the governance/contributor/roadmap documents.
+  Bundle and helper error codes are separate from §6.3. See `CHANGELOG.md` for the complete list
+  and `GOVERNANCE.md` for versioning and conformance-level rules.
+- No other bugs were found in the 0.1.0 canonicalization, signing, approval or chain logic during
+  the 0.2 review; no existing test expectations were changed. The two fixes above are the only
+  behaviour changes to existing functions (an error `index` and hashing the complete body
+  instead of a misread nested member); both are corrections toward what this specification
+  already required. Type-only edits in `src/keys.ts` / tests (casts for strict TypeScript) change
+  no runtime behaviour.

@@ -1,0 +1,149 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "omni-receipt Receipt (format version 1)",
+  "description": "Structural JSON Schema for an Agent Action Receipt, format version 1, as defined by SPEC.md of omni-receipt 0.2.x. Provided for tooling and editor support. The normative validator is the reference library (verifyReceipt): this schema cannot check canonical JSON, SHA-256 digests, ECDSA signatures, approval binding, timestamp windows or chain continuity. Additional members are allowed at every level (SPEC.md §2): unknown members inside the signed body are covered by the signature and v1 verifiers ignore their meaning. Property names and enum values are normative; objects shown with additionalProperties: true intentionally do not restrict unknown members.",
+  "type": "object",
+  "required": ["body", "signature"],
+  "properties": {
+    "body": { "$ref": "#/$defs/receiptBody" },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "nonEmptyString": { "type": "string", "minLength": 1 },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase 64-character SHA-256 hex."
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "format": "date-time",
+      "description": "Canonical UTC timestamp: exactly the output of ECMAScript Date#toISOString(). Calendar validity is checked by the normative verifier, not by this pattern."
+    },
+    "signature": {
+      "type": "object",
+      "required": ["alg", "value"],
+      "properties": {
+        "alg": { "const": "ES256" },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$",
+          "description": "Unpadded base64url of exactly 64 bytes (IEEE-P1363 r||s). 86 base64url characters is necessary but not sufficient: decoders must also reject non-canonical trailing bits, and the normative verifier checks the decoded length and the signature itself."
+        }
+      },
+      "additionalProperties": true
+    },
+    "issuer": {
+      "type": "object",
+      "required": ["keyId"],
+      "properties": {
+        "keyId": { "$ref": "#/$defs/nonEmptyString" },
+        "id": { "type": "string" },
+        "name": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "actor": {
+      "type": "object",
+      "required": ["type", "id"],
+      "properties": {
+        "type": { "enum": ["agent", "human", "service"] },
+        "id": { "$ref": "#/$defs/nonEmptyString" },
+        "name": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "action": {
+      "type": "object",
+      "required": ["service", "action", "resource", "paramsFingerprint"],
+      "properties": {
+        "service": { "$ref": "#/$defs/nonEmptyString" },
+        "action": { "$ref": "#/$defs/nonEmptyString" },
+        "resource": { "$ref": "#/$defs/nonEmptyString" },
+        "paramsFingerprint": { "$ref": "#/$defs/sha256Hex" }
+      },
+      "additionalProperties": true
+    },
+    "decision": {
+      "type": "object",
+      "required": ["decision", "risk", "reversibility"],
+      "properties": {
+        "decision": { "enum": ["approved", "auto-approved", "denied", "not-required"] },
+        "risk": { "enum": ["low", "medium", "high", "unknown"] },
+        "reversibility": { "enum": ["reversible", "compensable", "irreversible", "unknown"] },
+        "policyId": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "outcome": {
+      "type": "object",
+      "required": ["status", "startedAt", "finishedAt"],
+      "properties": {
+        "status": { "enum": ["succeeded", "failed", "blocked", "cancelled"] },
+        "startedAt": { "$ref": "#/$defs/timestamp" },
+        "finishedAt": { "$ref": "#/$defs/timestamp" },
+        "errorCode": { "type": "string" },
+        "resultSummary": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "chain": {
+      "type": "object",
+      "required": ["chainId", "seq", "prevReceipt"],
+      "properties": {
+        "chainId": { "$ref": "#/$defs/nonEmptyString" },
+        "seq": { "type": "integer", "minimum": 1 },
+        "prevReceipt": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/sha256Hex" }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "seq": { "const": 1 } },
+            "required": ["seq"]
+          },
+          "then": {
+            "properties": { "prevReceipt": { "type": "null" } }
+          },
+          "else": {
+            "properties": { "prevReceipt": { "$ref": "#/$defs/sha256Hex" } }
+          }
+        }
+      ],
+      "additionalProperties": true
+    },
+    "display": {
+      "type": "object",
+      "properties": {
+        "summary": { "type": "string" },
+        "redactedParams": {}
+      },
+      "additionalProperties": true
+    },
+    "receiptBody": {
+      "type": "object",
+      "required": ["version", "id", "issuedAt", "issuer", "actor", "action", "decision", "outcome"],
+      "properties": {
+        "version": { "const": 1 },
+        "id": { "$ref": "#/$defs/nonEmptyString" },
+        "issuedAt": { "$ref": "#/$defs/timestamp" },
+        "issuer": { "$ref": "#/$defs/issuer" },
+        "actor": { "$ref": "#/$defs/actor" },
+        "action": { "$ref": "#/$defs/action" },
+        "decision": { "$ref": "#/$defs/decision" },
+        "outcome": { "$ref": "#/$defs/outcome" },
+        "approval": { "$ref": "approval-attestation.schema.json" },
+        "chain": { "$ref": "#/$defs/chain" },
+        "auditAnchor": { "$ref": "#/$defs/sha256Hex" },
+        "display": { "$ref": "#/$defs/display" }
+      },
+      "additionalProperties": true
+    }
+  }
+}

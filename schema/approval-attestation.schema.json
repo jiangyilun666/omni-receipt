@@ -1,0 +1,69 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "omni-receipt Approval Attestation (format version 1)",
+  "description": "Structural JSON Schema for an Approval Attestation, format version 1, as defined by SPEC.md §4 of omni-receipt 0.2.x. Provided for tooling and editor support. The normative validator is the reference library (verifyApproval / verifyReceipt): this schema cannot check canonical JSON, the approval digest, the ECDSA signature, key pinning, binding to a receipt or the approval time window. Additional members are allowed at every level; unknown members inside the signed payload are covered by the approver signature and v1 verifiers ignore their meaning.",
+  "type": "object",
+  "required": ["payload", "signature"],
+  "properties": {
+    "payload": { "$ref": "#/$defs/approvalPayload" },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "nonEmptyString": { "type": "string", "minLength": 1 },
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "format": "date-time",
+      "description": "Canonical UTC timestamp (ECMAScript Date#toISOString())."
+    },
+    "signature": {
+      "type": "object",
+      "required": ["alg", "value"],
+      "properties": {
+        "alg": { "const": "ES256" },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$",
+          "description": "Unpadded base64url of exactly 64 bytes (IEEE-P1363 r||s); the normative verifier checks the decoded length and the signature."
+        }
+      },
+      "additionalProperties": true
+    },
+    "approver": {
+      "type": "object",
+      "required": ["id", "keyId"],
+      "properties": {
+        "id": { "$ref": "#/$defs/nonEmptyString" },
+        "keyId": { "$ref": "#/$defs/nonEmptyString" },
+        "name": { "type": "string" }
+      },
+      "additionalProperties": true
+    },
+    "approvalPayload": {
+      "type": "object",
+      "required": [
+        "version", "approvalId", "approver", "actor", "service", "action", "resource",
+        "paramsFingerprint", "approvedAt", "expiresAt"
+      ],
+      "properties": {
+        "version": { "const": 1 },
+        "approvalId": { "$ref": "#/$defs/nonEmptyString" },
+        "approver": { "$ref": "#/$defs/approver" },
+        "actor": { "$ref": "#/$defs/nonEmptyString" },
+        "service": { "$ref": "#/$defs/nonEmptyString" },
+        "action": { "$ref": "#/$defs/nonEmptyString" },
+        "resource": { "$ref": "#/$defs/nonEmptyString" },
+        "paramsFingerprint": { "$ref": "#/$defs/sha256Hex" },
+        "approvedAt": { "$ref": "#/$defs/timestamp" },
+        "expiresAt": { "$ref": "#/$defs/timestamp" },
+        "note": { "type": "string" }
+      },
+      "additionalProperties": true
+    }
+  }
+}
