@@ -18,6 +18,7 @@ import {
 import {
   EVIDENCE_ERROR_CODES,
   EVIDENCE_VERSION,
+  EVIDENCE_VERSIONS,
   computeEvidenceId,
   verifyEvidencePack,
 } from '../src/evidence-chain.ts';
@@ -59,19 +60,31 @@ const clone = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 const codes = (result: VerifyEvidencePackResult): EvidenceErrorCode[] => result.errors.map((entry) => entry.code);
 const hasCode = (result: VerifyEvidencePackResult, code: EvidenceErrorCode): boolean => codes(result).includes(code);
 const ALL_CHECKS = ['evidenceId', 'guardAudit', 'guardEvent', 'guardRoot', 'receipt', 'receiptAnchor', 'supply'] as const;
+const ALL_V2_CHECKS = [
+  ...ALL_CHECKS, 'structure', 'supplySignature', 'guardAnchor', 'witnessQuorum', 'timestamp', 'timestampPresent',
+] as const;
 
-const verify = (pack: unknown, options: Partial<VerifyEvidencePackOptions> = {}): Promise<VerifyEvidencePackResult> =>
-  verifyEvidencePack(pack, { issuerPublicKeyJwk: issuer, ...options } as VerifyEvidencePackOptions);
-
-/** Shape/consistency invariants every result must satisfy. */
+/** Shape/consistency invariants every result must satisfy (v1: 7 checks; v2: 13 checks + assurance). */
 function assertResultShape(result: VerifyEvidencePackResult): void {
-  assert.deepEqual(Object.keys(result.checks).sort(), [...ALL_CHECKS].sort());
-  for (const name of ALL_CHECKS) assert.equal(typeof result.checks[name], 'boolean', `checks.${name}`);
+  const v2 = result.evidenceVersion === 2;
+  const names = v2 ? ALL_V2_CHECKS : ALL_CHECKS;
+  assert.deepEqual(Object.keys(result.checks).sort(), [...names].sort());
+  for (const name of names) assert.equal(typeof (result.checks as Record<string, unknown>)[name], 'boolean', `checks.${name}`);
+  const required = v2 ? ALL_V2_CHECKS.filter((name) => name !== 'timestampPresent') : ALL_CHECKS;
   assert.equal(
     result.ok,
-    ALL_CHECKS.every((name) => result.checks[name]) && result.errors.length === 0,
-    'ok must equal (all checks && no errors)',
+    required.every((name) => (result.checks as Record<string, unknown>)[name] === true) && result.errors.length === 0,
+    'ok must equal (all required checks && no errors)',
   );
+  assert.equal(typeof result.assurance, 'object');
+  for (const key of ['selfConsistent', 'supplySigned', 'guardAnchored', 'witnessed', 'timestamped'] as const) {
+    assert.equal(typeof result.assurance[key], 'boolean', `assurance.${key}`);
+  }
+  if (!v2) {
+    assert.deepEqual(result.assurance, { selfConsistent: result.ok, supplySigned: false, guardAnchored: false, witnessed: false, timestamped: false });
+  } else {
+    assert.equal(typeof result.assurance.witnesses, 'object');
+  }
   for (const issue of result.errors) {
     assert.ok((EVIDENCE_ERROR_CODES as readonly string[]).includes(issue.code), `unknown error code ${String(issue.code)}`);
     assert.equal(typeof issue.message, 'string');
@@ -83,6 +96,9 @@ function assertResultShape(result: VerifyEvidencePackResult): void {
     assert.equal(result.checks.evidenceId, true, 'evidenceId is only reported when the identity check passed');
   }
 }
+
+const verify = (pack: unknown, options: Partial<VerifyEvidencePackOptions> = {}): Promise<VerifyEvidencePackResult> =>
+  verifyEvidencePack(pack, { issuerPublicKeyJwk: issuer, ...options } as VerifyEvidencePackOptions);
 
 async function run(pack: unknown, options: Partial<VerifyEvidencePackOptions> = {}): Promise<VerifyEvidencePackResult> {
   const result = await verify(pack, options);
@@ -212,7 +228,10 @@ test('computeEvidenceId is a pure canonical-JSON hash of exactly the three membe
 // ============================================================================
 
 test('committed evidence-pack fixture verifies; all checks pass and the recomputed evidenceId is returned', async () => {
-  assert.equal(PACK.evidenceVersion, EVIDENCE_VERSION);
+  // 0.6.0: the verifier implements versions 1 and 2; the committed v1 fixture stays evidenceVersion 1 and
+  // verifies through the unchanged v1 path.
+  assert.equal(EVIDENCE_VERSION, 2);
+  assert.deepEqual([...EVIDENCE_VERSIONS], [1, 2]);
   assert.equal(PACK.evidenceVersion, 1);
   assert.equal(PACK.evidenceId, FIXTURE_EVIDENCE_ID);
   assert.equal(PACK.receipt.body.action.action, 'email.send');

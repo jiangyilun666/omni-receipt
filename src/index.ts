@@ -267,21 +267,78 @@ export type {
 export {
   EVIDENCE_ERROR_CODES,
   EVIDENCE_VERSION,
+  EVIDENCE_VERSIONS,
   SUPPLY_ATTESTATION_KIND,
+  SUPPLY_ATTESTATION_SIGNATURE_ALG,
+  SUPPLY_ATTESTATION_SIGNATURE_PREFIX,
   computeEvidenceId,
   verifyEvidencePack,
 } from './evidence-chain.ts';
 export type {
+  Ed25519PublicKeyJwk,
+  EvidenceAssurance,
   EvidenceChecks,
   EvidenceErrorCode,
   EvidenceIdInput,
   EvidenceIssue,
+  EvidencePackV2Checks,
+  EvidenceVersion,
   VerifyEvidencePackOptions,
   VerifyEvidencePackResult,
 } from './evidence-chain.ts';
 
 export {
+  GUARD_ANCHOR_SIGNATURE_PREFIX,
+  GUARD_ANCHOR_VERSION,
+  createGuardAuditAnchor,
+  guardAnchorDigest,
+  guardAnchorSigningMessage,
+  validateGuardAuditAnchor,
+  verifyGuardAuditAnchor,
+} from './guard-anchor.ts';
+export type {
+  CreateGuardAuditAnchorInput,
+  GuardAnchorChecks,
+  GuardAnchorErrorCode,
+  GuardAnchorIssue,
+  GuardAnchorSigner,
+  GuardAuditAnchor,
+  GuardAuditAnchorBody,
+  VerifyGuardAuditAnchorOptions,
+  VerifyGuardAuditAnchorResult,
+} from './guard-anchor.ts';
+
+export {
+  EVIDENCE_WITNESS_KIND,
+  EVIDENCE_WITNESS_SIGNATURE_PREFIX,
+  EVIDENCE_WITNESS_VERSION,
+  createEvidenceWitnessStatement,
+  evidenceWitnessDigest,
+  evidenceWitnessSigningMessage,
+  isEvidenceWitnessKeyMap,
+  validateEvidenceWitnessStatement,
+  verifyEvidenceWitnessQuorum,
+  verifyEvidenceWitnessStatement,
+} from './evidence-witness.ts';
+export type {
+  CreateEvidenceWitnessStatementInput,
+  EvidenceWitnessChecks,
+  EvidenceWitnessErrorCode,
+  EvidenceWitnessInfo,
+  EvidenceWitnessIssue,
+  EvidenceWitnessKeyMap,
+  EvidenceWitnessQuorumChecks,
+  EvidenceWitnessQuorumResult,
+  EvidenceWitnessStatement,
+  EvidenceWitnessStatementBody,
+  VerifyEvidenceWitnessOptions,
+  VerifyEvidenceWitnessQuorumOptions,
+  VerifyEvidenceWitnessResult,
+} from './evidence-witness.ts';
+
+export {
   GUARD_AUDIT_ERROR_CODES,
+  GUARD_AUDIT_EVENT_KEYS,
   GUARD_GENESIS_HASH,
   guardEventHash,
   verifyGuardAuditChain,

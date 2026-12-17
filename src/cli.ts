@@ -44,7 +44,7 @@ import {
 } from './index.ts';
 import type {
   ApprovalPayload, CheckpointConformanceImplementation, ConformanceImplementation, ConformanceManifest,
-  ConformanceReport, ConformanceVectors, OmniTaskBridgeResult,
+  ConformanceReport, ConformanceVectors, Ed25519PublicKeyJwk, OmniTaskBridgeResult,
   PrivateKeyJwk, PublicKeyJwk, Receipt, TimestampPublicKeyJwk, VerifyChainAgainstCheckpointResult, VerifyCheckpointResult,
   VerifyRevocationListResult, VerifyReceiptBundleOptions, VerifyReceiptBundleResult, VerifyReceiptChainOptions,
   VerifyReceiptChainResult, VerifyReceiptOptions, VerifyReceiptResult,
@@ -244,12 +244,23 @@ COMMANDS
          [--approver-key <public-key.json>] [--now <iso-time>]
          [--require-approval] [--expected-params <params.json>]
          [--require-supply-verdict pass|any] [--expected-issuer-key-id ID]
-         [--expected-approver-key-id ID] [--json]
-      Verify a unified Evidence Pack (evidenceVersion 1: unsigned supply
-      attestation + unauthenticated guard audit chain + issuer-signed receipt)
-      against pinned keys. A verified pack is consistent under the pinned keys
-      and verifier rules; it does not prove the supply audit or guard were
-      honest. See SPEC.md for the full threat model.
+         [--expected-approver-key-id ID]
+         [--supply-key <ed25519-public-key.json>] [--guard-key <public-key.json>]
+         [--witness-key keyId=FILE]... [--witness-threshold N]
+         [--tsa-key <public-key.json>]
+         [--expected-supply-key-id ID] [--expected-guard-key-id ID] [--json]
+      Verify a unified Evidence Pack (evidenceVersion 1 or 2; auto-detected).
+      v1: unsigned supply attestation + unauthenticated guard audit chain +
+      issuer-signed receipt — consistency under the pinned keys, not honesty.
+      v2 additionally requires --supply-key (Ed25519 supply signature),
+      --guard-key (guard audit anchor), --witness-key keyId=FILE (repeatable)
+      with --witness-threshold N (independent witness quorum), and --tsa-key
+      iff the pack carries a timestamp. --witness-key pins the key whose file is
+      named, under the statement witness.keyId "keyId". A verified v2 pack also
+      carries an assurance block (supplySigned/guardAnchored/witnessed/
+      timestamped); it still does not prove the supply audit or guard were
+      honest (see SPEC.md). v1 packs reject the v2-only flags as unknown
+      options.
 
 GLOBAL
   --help, -h     Show this help (or command help: omni-receipt <command> --help)
@@ -461,15 +472,25 @@ is a TEST-ONLY local tool. Exit 0 verified/created; 1 verification failed;
   omni-receipt evidence verify <pack.json> --issuer-key <public-key.json>
     [--approver-key <public-key.json>] [--now <iso-time>] [--require-approval]
     [--expected-params <params.json>] [--require-supply-verdict pass|any]
-    [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--json]
+    [--expected-issuer-key-id ID] [--expected-approver-key-id ID]
+    [--supply-key <ed25519-public-key.json>] [--guard-key <public-key.json>]
+    [--witness-key keyId=FILE]... [--witness-threshold N]
+    [--tsa-key <public-key.json>]
+    [--expected-supply-key-id ID] [--expected-guard-key-id ID] [--json]
 
-Verifies an evidenceVersion 1 pack: the unsigned supply attestation and its
-digest, the shared evidenceId, the unauthenticated guard audit chain and root,
-the executed/success guard event, the issuer-signed receipt anchored at that
-root, and any embedded approval (pinned --approver-key required when present).
+Verifies an Evidence Pack; evidenceVersion 1 and 2 are auto-detected.
+v1: unsigned supply attestation + unauthenticated guard audit chain + issuer-signed
+receipt; consistency under pinned keys, not honesty.
+v2 additionally requires the pinned Ed25519 supply key (--supply-key), the pinned
+guard/host key that signed guard.anchor (--guard-key), independent witness keys
+(--witness-key keyId=FILE, repeatable; the keyId must equal the statement's
+witness.keyId) with --witness-threshold N >= 1, and --tsa-key iff pack.timestamp
+is present. v2 checks: structure, supply, supplySignature, evidenceId, guardAudit,
+guardRoot, guardAnchor, guardEvent, receipt, receiptAnchor, witnessQuorum,
+timestamp (+ timestampPresent). --json prints the full result including
+evidenceVersion, checks, assurance and errors.
 A verified pack is consistent under the pinned keys and the verifier's rules; it
-does not prove the supply audit or guard were honest, and a host controlling the
-guard and issuer key can fabricate a consistent pack. Exit 0 verified; 1
+does not prove the supply audit or guard were honest. Exit 0 verified; 1
 verification failed; 2 usage/I/O/key-file error.
 `,
   conformance: `USAGE
@@ -2047,6 +2068,31 @@ async function cmdEvidenceVerify(parsed: ParsedArgs): Promise<number> {
   const expectedApproverKeyId = single(parsed, 'expected-approver-key-id');
   const verdict = single(parsed, 'require-supply-verdict') ?? 'pass';
   if (verdict !== 'pass' && verdict !== 'any') throw usageError('--require-supply-verdict must be pass or any');
+
+  // evidenceVersion 2 keys and policy flags (optional here; v2 packs fail closed without them).
+  const supplyPath = single(parsed, 'supply-key');
+  const supply = supplyPath !== undefined ? loadPublicKeyFile(supplyPath, 'supply key') : undefined;
+  const guardPath = single(parsed, 'guard-key');
+  const guard = guardPath !== undefined ? loadPublicKeyFile(guardPath, 'guard key') : undefined;
+  const tsaPath = single(parsed, 'tsa-key');
+  const tsa = tsaPath !== undefined ? loadPublicKeyFile(tsaPath, 'TSA key') : undefined;
+  const witnessKeys: Record<string, PublicKeyJwk> = {};
+  for (const entry of many(parsed, 'witness-key')) {
+    const eq = entry.indexOf('=');
+    if (eq <= 0 || eq === entry.length - 1) throw usageError('--witness-key must be keyId=FILE (e.g. --witness-key witness-1=witness-1.public.json)');
+    const keyId = entry.slice(0, eq);
+    const path = entry.slice(eq + 1);
+    if (hasOwn(witnessKeys, keyId)) throw usageError(`--witness-key pins more than one key for keyId "${keyId}"`);
+    const loaded = loadPublicKeyFile(resolve(process.cwd(), path), `witness key "${keyId}"`);
+    witnessKeys[keyId] = loaded.jwk;
+  }
+  const witnessThreshold = parsePositiveIntArg(single(parsed, 'witness-threshold'), 'witness-threshold');
+  const expectedSupplyKeyId = single(parsed, 'expected-supply-key-id');
+  const expectedGuardKeyId = single(parsed, 'expected-guard-key-id');
+  if (expectedSupplyKeyId === '') throw usageError('--expected-supply-key-id must not be empty');
+  if (expectedGuardKeyId === '') throw usageError('--expected-guard-key-id must not be empty');
+  const hasWitnessKeys = Object.keys(witnessKeys).length > 0;
+
   const pack = readJsonFile(parsed.positionals[0] as string, 'evidence pack');
   const result = await verifyEvidencePack(pack, {
     issuerPublicKeyJwk: issuer.jwk,
@@ -2057,10 +2103,21 @@ async function cmdEvidenceVerify(parsed: ParsedArgs): Promise<number> {
     ...(expectedIssuerKeyId !== undefined ? { expectedIssuerKeyId } : {}),
     ...(expectedApproverKeyId !== undefined ? { expectedApproverKeyId } : {}),
     requireSupplyVerdict: verdict,
+    ...(supply !== undefined ? { supplyPublicKeyJwk: supply.jwk as unknown as Ed25519PublicKeyJwk } : {}),
+    ...(guard !== undefined ? { guardPublicKeyJwk: guard.jwk } : {}),
+    ...(hasWitnessKeys ? { witnessKeys } : {}),
+    ...(witnessThreshold !== undefined ? { witnessThreshold } : {}),
+    ...(tsa !== undefined ? { tsaPublicKeyJwk: tsa.jwk as unknown as TimestampPublicKeyJwk } : {}),
+    ...(expectedSupplyKeyId !== undefined ? { expectedSupplyKeyId } : {}),
+    ...(expectedGuardKeyId !== undefined ? { expectedGuardKeyId } : {}),
   });
   if (parsed.flags.has('json')) printJson(result);
   else {
-    process.stdout.write(`evidence pack: ${result.ok ? 'OK' : 'FAILED'}${result.evidenceId !== undefined ? ` (evidenceId ${result.evidenceId})` : ''}\n`);
+    process.stdout.write(`evidence pack: ${result.ok ? 'OK' : 'FAILED'}${result.evidenceVersion !== undefined ? ` (evidenceVersion ${result.evidenceVersion})` : ''}${result.evidenceId !== undefined ? ` (evidenceId ${result.evidenceId})` : ''}\n`);
+    if (result.assurance !== undefined) {
+      const a = result.assurance;
+      process.stdout.write(`  assurance: selfConsistent=${a.selfConsistent} supplySigned=${a.supplySigned} guardAnchored=${a.guardAnchored} witnessed=${a.witnessed} timestamped=${a.timestamped}\n`);
+    }
     printIssues(result.errors);
   }
   return result.ok ? 0 : 1;
@@ -2248,7 +2305,11 @@ async function dispatch(command: string, args: string[]): Promise<number> {
       const sub = args[0];
       if (sub === 'verify') {
         return cmdEvidenceVerify(parseArgs(args.slice(1), {
-          value: ['issuer-key', 'approver-key', 'now', 'expected-params', 'require-supply-verdict', 'expected-issuer-key-id', 'expected-approver-key-id'],
+          value: [
+            'issuer-key', 'approver-key', 'now', 'expected-params', 'require-supply-verdict', 'expected-issuer-key-id', 'expected-approver-key-id',
+            'supply-key', 'guard-key', 'witness-key', 'witness-threshold', 'tsa-key', 'expected-supply-key-id', 'expected-guard-key-id',
+          ],
+          repeatable: ['witness-key'],
           flags: ['require-approval', 'json'], aliases: ALIASES,
         }));
       }
