@@ -1,0 +1,39 @@
+{
+  "suite": "omni-receipt-timestamp-fixtures",
+  "suiteVersion": "1.0.0",
+  "timestampVersion": 1,
+  "description": "Test-only RFC 3161 timestamp anchoring fixtures: one receipt, its timestamp request and two tokens (ECDSA P-256 and RSA PKCS#1 v1.5, both SHA-256) signed by the local test TSA.",
+  "generatedBy": "tools/generate-timestamp-fixture.ts",
+  "testOnly": true,
+  "warning": "TEST ONLY: produced by tools/local-tsa.ts with a committed test key. Not a trusted timestamp; never use in production.",
+  "issuerKey": {
+    "file": "../receipt-v1/keys/test-issuer-key.public.json",
+    "keyId": "test-issuer-key"
+  },
+  "tsa": {
+    "policyOid": "1.2.3.4.1",
+    "es256PublicKey": "tsa-keys/test-tsa-es256.public.json",
+    "es256PrivateKey": "tsa-keys/test-tsa-es256.private.json",
+    "rs256PublicKey": "tsa-keys/test-tsa-rs256.public.json",
+    "rs256PrivateKey": "tsa-keys/test-tsa-rs256.private.json"
+  },
+  "verifyAt": {
+    "now": "2026-12-17T10:01:00.000Z",
+    "maxAgeMs": 600000
+  },
+  "receiptDigest": "c2b8397c690f9d74a18be39d69852d111fda1bdab59d7f4b1fc83d2beb610337",
+  "imprint": "8317475f6a4adbe3a61fd029e45b0938f7f804e5fd3a1867dbcdd6d0d72b1424",
+  "genTime": "2026-12-17T10:00:05.000Z",
+  "files": [
+    "README.md",
+    "manifest.json",
+    "receipt.json",
+    "request.json",
+    "evidence-es256.json",
+    "evidence-rs256.json",
+    "tsa-keys/test-tsa-es256.public.json",
+    "tsa-keys/test-tsa-es256.private.json",
+    "tsa-keys/test-tsa-rs256.public.json",
+    "tsa-keys/test-tsa-rs256.private.json"
+  ]
+}

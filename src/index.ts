@@ -167,6 +167,135 @@ export type {
 } from './omni-task.ts';
 
 export {
+  MERKLE_EMPTY_ROOT,
+  chainMerkleRoot,
+  merkleConsistencyProof,
+  merkleHexToBytes,
+  merkleInclusionProof,
+  merkleLeafBytes,
+  merkleRoot,
+  receiptMerkleLeaves,
+  verifyMerkleConsistency,
+  verifyMerkleInclusion,
+} from './merkle.ts';
+export type { MerkleConsistencyProof, MerkleInclusionProof, MerkleLeaf } from './merkle.ts';
+
+export {
+  WITNESS_SIGNATURE_PREFIX,
+  WITNESS_VERSION,
+  createWitnessStatement,
+  findWitnessEquivocations,
+  validateWitnessStatement,
+  verifyWitnessConsistency,
+  verifyWitnessQuorum,
+  verifyWitnessStatement,
+  witnessDigest,
+  witnessSigningMessage,
+} from './witness.ts';
+export type {
+  CreateWitnessStatementInput,
+  VerifyWitnessOptions,
+  VerifyWitnessResult,
+  WitnessChecks,
+  WitnessConsistencyResult,
+  WitnessEquivocation,
+  WitnessErrorCode,
+  WitnessInfo,
+  WitnessIssue,
+  WitnessQuorumChecks,
+  WitnessQuorumOptions,
+  WitnessQuorumResult,
+  WitnessStatement,
+  WitnessStatementBody,
+} from './witness.ts';
+
+export {
+  APPROVAL_QUORUM_VERSION,
+  createApprovalQuorum,
+  validateApprovalQuorum,
+  verifyApprovalQuorum,
+  verifyReceiptWithApprovalQuorum,
+} from './approval-quorum.ts';
+export type {
+  ApprovalQuorum,
+  ApprovalQuorumChecks,
+  ApprovalQuorumErrorCode,
+  ApprovalQuorumIssue,
+  ApprovalQuorumPayload,
+  CreateApprovalQuorumInput,
+  CreateApprovalQuorumSigner,
+  ValidateApprovalQuorumResult,
+  VerifyApprovalQuorumOptions,
+  VerifyApprovalQuorumResult,
+  VerifyReceiptWithApprovalQuorumOptions,
+  VerifyReceiptWithApprovalQuorumResult,
+  VerifyReceiptWithQuorumChecks,
+  VerifyReceiptWithQuorumIssue,
+} from './approval-quorum.ts';
+
+export {
+  TIMESTAMP_HASH_ALGORITHM_OID,
+  TIMESTAMP_VERSION,
+  base64Decode,
+  base64Encode,
+  createReceiptTimestampRequest,
+  createTimestampEvidence,
+  createTimestampRequest,
+  isTimestampPublicKeyJwk,
+  parseTimestampToken,
+  timestampImprint,
+  verifyReceiptTimestamp,
+  verifyTimestampToken,
+} from './timestamp.ts';
+export type {
+  CreateTimestampRequestInput,
+  ParsedTimestampToken,
+  TimestampChecks,
+  TimestampErrorCode,
+  TimestampEvidence,
+  TimestampIssue,
+  TimestampPublicKeyJwk,
+  TimestampRequestResult,
+  TimestampSignatureAlgorithm,
+  VerifyReceiptTimestampOptions,
+  VerifyReceiptTimestampResult,
+  VerifyTimestampTokenChecks,
+  VerifyTimestampTokenOptions,
+  VerifyTimestampTokenResult,
+} from './timestamp.ts';
+
+export {
+  EVIDENCE_ERROR_CODES,
+  EVIDENCE_VERSION,
+  SUPPLY_ATTESTATION_KIND,
+  computeEvidenceId,
+  verifyEvidencePack,
+} from './evidence-chain.ts';
+export type {
+  EvidenceChecks,
+  EvidenceErrorCode,
+  EvidenceIdInput,
+  EvidenceIssue,
+  VerifyEvidencePackOptions,
+  VerifyEvidencePackResult,
+} from './evidence-chain.ts';
+
+export {
+  GUARD_AUDIT_ERROR_CODES,
+  GUARD_GENESIS_HASH,
+  guardEventHash,
+  verifyGuardAuditChain,
+} from './guard-audit.ts';
+export type {
+  GuardAuditChainIssue,
+  GuardAuditChainOptions,
+  GuardAuditErrorCode,
+  GuardAuditEvent,
+  GuardAuditFailureReason,
+  VerifyGuardAuditChainResult,
+} from './guard-audit.ts';
+
+export {
   CONFORMANCE_LEVELS,
   referenceCheckpointConformanceImplementation,
   referenceConformanceImplementation,

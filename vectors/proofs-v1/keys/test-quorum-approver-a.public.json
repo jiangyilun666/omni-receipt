@@ -1,0 +1,17 @@
+{
+  "name": "test-quorum-approver-a",
+  "role": "quorum-approver-public",
+  "keyId": "test-quorum-approver-a",
+  "testOnly": true,
+  "warning": "TEST ONLY — generated for omni-receipt proofs-v1 fixtures. Never use in production.",
+  "publicKeyJwk": {
+    "key_ops": [
+      "verify"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "BWKYk9-vBIzV0VlDiI6T5Cv4TpXhaHB4N6mir_FLeM0",
+    "y": "CURslDIlOsAunbrV0SMdV3ZEVTLcqeokp4BmBA4x9qM",
+    "crv": "P-256"
+  }
+}

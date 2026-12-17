@@ -23,10 +23,11 @@ function schemaForFixture(path: string): string {
   throw new Error(`no schema mapping for ${path}`);
 }
 
-test('schema files are valid draft 2020-12 JSON and cover the wire objects and the checkpoint, rotation and revocation artefacts', () => {
+test('schema files are valid draft 2020-12 JSON and cover the wire objects and the checkpoint, rotation, revocation, witness, quorum, timestamp and evidence artefacts', () => {
   assert.deepEqual(Object.keys(schemas).sort(), [
-    'approval-attestation.schema.json', 'chain-checkpoint.schema.json', 'key-rotation.schema.json',
-    'receipt-bundle.schema.json', 'receipt.schema.json', 'revocation-list.schema.json',
+    'approval-attestation.schema.json', 'approval-quorum.schema.json', 'chain-checkpoint.schema.json', 'evidence-pack.schema.json',
+    'key-rotation.schema.json', 'receipt-bundle.schema.json', 'receipt.schema.json', 'revocation-list.schema.json',
+    'timestamp-evidence.schema.json', 'witness-statement.schema.json',
   ]);
   for (const [name, schema] of Object.entries(schemas)) {
     assert.equal(typeof schema, 'object', name);

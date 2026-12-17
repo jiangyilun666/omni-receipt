@@ -1,0 +1,28 @@
+{
+  "name": "test-witness-c",
+  "role": "witness-private",
+  "keyId": "test-witness-c",
+  "testOnly": true,
+  "warning": "TEST ONLY — generated for omni-receipt proofs-v1 fixtures. Never use in production.",
+  "publicKeyJwk": {
+    "key_ops": [
+      "verify"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "SN8uxVzxnTRpe5kxujP8M6tcS_eQSi8ODD5dWnP896Q",
+    "y": "vdD8CNKKO2Vvd0xMUKAc7reRnrcnpYeWY_QPxLvhses",
+    "crv": "P-256"
+  },
+  "privateKeyJwk": {
+    "key_ops": [
+      "sign"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "SN8uxVzxnTRpe5kxujP8M6tcS_eQSi8ODD5dWnP896Q",
+    "y": "vdD8CNKKO2Vvd0xMUKAc7reRnrcnpYeWY_QPxLvhses",
+    "crv": "P-256",
+    "d": "4AludmRfDaL_EfWLi9ZpIvvzw1BczxrvofjlB_DVAWY"
+  }
+}

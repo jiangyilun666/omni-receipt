@@ -1,0 +1,17 @@
+{
+  "name": "test-witness-a",
+  "role": "witness-public",
+  "keyId": "test-witness-a",
+  "testOnly": true,
+  "warning": "TEST ONLY — generated for omni-receipt proofs-v1 fixtures. Never use in production.",
+  "publicKeyJwk": {
+    "key_ops": [
+      "verify"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "VIX0eNcTVaeN-JOAVnLmiCdw6FwIWXK3byU7qWRzckM",
+    "y": "IGz80AuC12EKGKnZgP8lsmnAMVziWxSebMiFjyON-A8",
+    "crv": "P-256"
+  }
+}

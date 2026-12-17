@@ -1,0 +1,79 @@
+{
+  "approvalQuorumVersion": 1,
+  "threshold": 2,
+  "payload": {
+    "actor": "agent-ada",
+    "service": "github",
+    "action": "pr.merge",
+    "resource": "acme/web#73",
+    "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02"
+  },
+  "approvals": [
+    {
+      "payload": {
+        "version": 1,
+        "approvalId": "vector-approval-a",
+        "approver": {
+          "id": "test-approver-ada",
+          "keyId": "test-quorum-approver-a",
+          "name": "Ada (test approver)"
+        },
+        "actor": "agent-ada",
+        "service": "github",
+        "action": "pr.merge",
+        "resource": "acme/web#73",
+        "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02",
+        "approvedAt": "2026-12-17T09:59:00.000Z",
+        "expiresAt": "2026-12-17T10:14:00.000Z"
+      },
+      "signature": {
+        "alg": "ES256",
+        "value": "EsAAfWayiQwB9dqJUewYjIaxb2CWI9EFhiM1LUJ6oLu4LnBchpAB5MLrsqZfhiHUAohsUYSe6TkUoJU_AGV7Pw"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "approvalId": "vector-approval-b",
+        "approver": {
+          "id": "test-approver-ben",
+          "keyId": "test-quorum-approver-b",
+          "name": "Ben (test approver)"
+        },
+        "actor": "agent-ada",
+        "service": "github",
+        "action": "pr.merge",
+        "resource": "acme/web#73",
+        "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02",
+        "approvedAt": "2026-12-17T09:59:00.000Z",
+        "expiresAt": "2026-12-17T10:14:00.000Z"
+      },
+      "signature": {
+        "alg": "ES256",
+        "value": "voHwN4uJqSBODYyyYurF0uVviRGwCWpw9rLQxowXPj4EFdUl2uU06Z-YcCKaBBKCasuHAPkzisWzzhYtRg_yeA"
+      }
+    },
+    {
+      "payload": {
+        "version": 1,
+        "approvalId": "vector-approval-c",
+        "approver": {
+          "id": "test-approver-cam",
+          "keyId": "test-quorum-approver-c",
+          "name": "Cam (test approver)"
+        },
+        "actor": "agent-ada",
+        "service": "github",
+        "action": "pr.merge",
+        "resource": "acme/web#73",
+        "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02",
+        "approvedAt": "2026-12-17T09:59:00.000Z",
+        "expiresAt": "2026-12-17T10:14:00.000Z"
+      },
+      "signature": {
+        "alg": "ES256",
+        "value": "fSVEKOcZziYmFZn6ucwVPfvSYkjYrLTlFhdq8d7t2dfFV0fT2sjqbdwg5q1LxTZb_qk2TxOBjNZcd9_-jB3M2g"
+      }
+    }
+  ]
+}

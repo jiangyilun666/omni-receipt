@@ -1,0 +1,11 @@
+{
+  "note": "DER TimeStampReq for the receipt: the 32-byte message imprint is timestampImprint(receiptDigest); request DER is base64 (not JSON) in requestBase64.",
+  "requestVersion": 1,
+  "hashAlgorithm": "sha256",
+  "hashAlgorithmOid": "2.16.840.1.101.3.4.2.1",
+  "hashedMessage": "8317475f6a4adbe3a61fd029e45b0938f7f804e5fd3a1867dbcdd6d0d72b1424",
+  "nonce": "20261217",
+  "receiptDigest": "c2b8397c690f9d74a18be39d69852d111fda1bdab59d7f4b1fc83d2beb610337",
+  "imprint": "8317475f6a4adbe3a61fd029e45b0938f7f804e5fd3a1867dbcdd6d0d72b1424",
+  "requestBase64": "MDwCAQEwMTANBglghkgBZQMEAgEFAAQggxdHX2pK2+OmH9Ap5FsJOPf4BOX9Ohhn283W0NcrFCQCBAE1KWE="
+}

@@ -1,0 +1,16 @@
+{
+  "witnessVersion": 1,
+  "chainId": "vector-chain-1",
+  "treeSize": 2,
+  "rootHash": "17d62597c85f136938df27e46b40770702f712d837ad0454ed89df65a6778e8c",
+  "issuedAt": "2026-12-17T10:00:08.000Z",
+  "witness": {
+    "keyId": "test-witness-a",
+    "id": "witness-org-a",
+    "name": "Test Witness A"
+  },
+  "signature": {
+    "alg": "ES256",
+    "value": "tsOF0Oza7v5gDDOU-7B32wgkI968bxFoDJuzxVeW9C3anL8Yukux34z9i76B_vR9cvRPXGdgDaAmwy7cppTQUg"
+  }
+}

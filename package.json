@@ -1,7 +1,7 @@
 {
   "name": "omni-receipt",
-  "version": "0.4.0",
-  "description": "Agent Action Receipts: portable, offline-verifiable, dual-signed records of what an AI agent was authorised to do and what it did. Format v1 with ECDSA P-256 (ES256) over canonical JSON and WebCrypto; conformance test vectors for receipts and chain checkpoints, JSON Schemas, portable proof bundles with explicit trust semantics, signed chain checkpoints (anchoring), signed key-rotation statements, signed revocation lists (status), an independent Node/OpenSSL conformance verifier for receipts and checkpoints, an Omni task-export bridge, a reference CLI, and replay/freshness helpers. TypeScript source for Node >= 22.18/24 and browsers; zero dependencies.",
+  "version": "0.5.0",
+  "description": "Agent Action Receipts: portable, offline-verifiable, dual-signed records of what an AI agent was authorised to do and what it did. Format v1 with ECDSA P-256 (ES256) over canonical JSON and WebCrypto; conformance test vectors for receipts and chain checkpoints, JSON Schemas, portable proof bundles with explicit trust semantics, signed chain checkpoints (anchoring), signed key-rotation statements, signed revocation lists (status), RFC 6962-style Merkle roots with signed witness statements and witness quorums, m-of-n multi-signature approval quorums (not aggregated threshold signatures), RFC 3161 timestamp anchoring with DER/CMS parsing and pinned TSA keys, a unified Evidence Pack verifier, an independent Node/OpenSSL conformance verifier for receipts and checkpoints, an Omni task-export bridge, a reference CLI, and replay/freshness helpers. TypeScript source for Node >= 22.18/24 and browsers; zero dependencies.",
   "type": "module",
   "license": "Apache-2.0",
   "engines": {
@@ -60,7 +60,14 @@
     "revocation",
     "revocation-list",
     "lifecycle",
-    "checkpoint-conformance"
+    "checkpoint-conformance",
+    "merkle",
+    "witness",
+    "timestamp",
+    "rfc3161",
+    "approval-quorum",
+    "multi-signature",
+    "evidence-pack"
   ],
   "repository": {
     "type": "git",

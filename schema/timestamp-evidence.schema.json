@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "omni-receipt Timestamp Evidence (timestampVersion 1)",
+  "description": "Structural JSON Schema for timestamp evidence (timestampVersion 1) binding a receipt digest to an RFC 3161 TimeStampToken, as defined by SPEC.md of omni-receipt 0.5.x. Provided for tooling and editor support. The normative validator is the reference library (createTimestampEvidence / verifyReceiptTimestamp / verifyTimestampToken): this schema cannot decode base64, parse the DER TimeStampToken (CMS SignedData + TSTInfo), check the token signature, verify that messageImprint equals SHA-256(UTF-8(receiptDigest)), check genTime/freshness, or pin the TSA key. Additional members are allowed at every level. Timestamp evidence is a separate, optional artefact: it does not change format version 1. No X.509 certificate-chain, revocation or TSA-name validation is performed; the TSA key must be pinned by the verifier; genTime is TSA-asserted; and the committed fixture token was produced by a test-only local TSA, not a public timestamp authority.",
+  "type": "object",
+  "required": ["timestampVersion", "receiptDigest", "token"],
+  "properties": {
+    "timestampVersion": { "const": 1 },
+    "receiptDigest": {
+      "$ref": "#/$defs/sha256Hex",
+      "description": "The receipt digest: receiptDigest(receipt) = SHA-256(canonicalJson(body)) as 64 lowercase hex. The token's messageImprint.hashedMessage must equal SHA-256(UTF-8(this string))."
+    },
+    "token": {
+      "type": "string",
+      "minLength": 4,
+      "pattern": "^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$",
+      "description": "Standard base64 (RFC 4648 section 4, with padding) of the DER-encoded RFC 3161 TimeStampToken (CMS ContentInfo). The normative verifier also rejects non-canonical trailing bits and parses/validates the DER."
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase 64-character SHA-256 hex."
+    }
+  }
+}

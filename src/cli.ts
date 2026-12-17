@@ -17,25 +17,35 @@ import {
   approvalDigest,
   bundleFromOmniTaskExport,
   checkRevocation,
+  createApprovalQuorum,
   createChainCheckpoint,
   createKeyRotation,
+  createReceiptTimestampRequest,
   createRevocationList,
+  createTimestampEvidence,
+  createWitnessStatement,
   generateKeyPair,
   keyIdFromPublicKeyJwk,
+  paramsFingerprint,
   receiptDigest,
   runAllConformanceSuites,
+  verifyApprovalQuorum,
   verifyChainAgainstCheckpoint,
   verifyChainCheckpoint,
+  verifyEvidencePack,
   verifyKeyRotation,
   verifyReceipt,
   verifyReceiptBundle,
   verifyReceiptChain,
+  verifyReceiptTimestamp,
   verifyRevocationList,
+  verifyWitnessQuorum,
+  verifyWitnessStatement,
 } from './index.ts';
 import type {
   ApprovalPayload, CheckpointConformanceImplementation, ConformanceImplementation, ConformanceManifest,
   ConformanceReport, ConformanceVectors, OmniTaskBridgeResult,
-  PrivateKeyJwk, PublicKeyJwk, Receipt, VerifyChainAgainstCheckpointResult, VerifyCheckpointResult,
+  PrivateKeyJwk, PublicKeyJwk, Receipt, TimestampPublicKeyJwk, VerifyChainAgainstCheckpointResult, VerifyCheckpointResult,
   VerifyRevocationListResult, VerifyReceiptBundleOptions, VerifyReceiptBundleResult, VerifyReceiptChainOptions,
   VerifyReceiptChainResult, VerifyReceiptOptions, VerifyReceiptResult,
 } from './index.ts';
@@ -168,6 +178,78 @@ COMMANDS
       Writes the bundle to --out and prints a summary; never prints key material.
       This is a bulk-import adapter, not an Omni-issued receipt: Omni did not
       sign at approval time. Read the caveats in the README first.
+
+  witness sign --receipts <receipts.json> --witness-key <private-key.json>
+         [--witness-key-id ID] [--witness-id ID] [--witness-name NAME]
+         [--issued-at <iso-time>] --out <witness.json> [--json]
+      Create and sign a witnessVersion 1 statement over a contiguous receipt
+      chain from seq 1. Does NOT verify receipt signatures; run verify-chain
+      first if the witness is expected to check them. No gossip/log transport.
+
+  witness verify <statement.json> --witness-key <public-key.json>
+         [--expected-key-id ID] [--chain-id ID] [--tree-size N]
+         [--root-hash <64-hex>] [--now <iso-time>] [--max-age-ms N] [--json]
+      Verify a witness statement against a pinned witness public key.
+
+  witness quorum <statements.json> --witness-key <public-key.json>...
+         --threshold N [--chain-id ID] [--tree-size N] [--root-hash <64-hex>]
+         [--now <iso-time>] [--max-age-ms N] [--json]
+      Verify that at least N DISTINCT pinned witnesses signed the same
+      chainId/treeSize/rootHash. statements.json is an array or
+      { "statements": [...] }. Duplicate signers, unpinned keys, invalid
+      statements or conflicting heads fail the quorum. A quorum is only as
+      strong as the pinned keys (a colluding quorum can fork).
+
+  approval-quorum create --signers <signers.json> (--params <params.json> |
+         --params-fingerprint <64-hex>) --actor ID --service S --action A
+         --resource R --threshold N [--approved-at <iso-time>]
+         [--expires-at <iso-time>] [--now <iso-time>] --out <quorum.json> [--json]
+      Create an m-of-n MULTI-SIGNATURE approval quorum (not an aggregated
+      threshold signature): every signer signs one ApprovalAttestation and all
+      signatures travel in the artefact. signers.json is an array (or
+      { "signers": [...] }) of { approver, privateKeyFile, approverKeyId?,
+      approverName?, approvedAt?, expiresAt?, approvalId?, note? }. Private
+      key files are read locally and never printed.
+
+  approval-quorum verify <quorum.json> --approver-key <public-key.json>...
+         --threshold N [--actor ID] [--service S] [--action A] [--resource R]
+         [--params <params.json> | --params-fingerprint <64-hex>]
+         [--now <iso-time>] [--started-at <iso-time>] [--json]
+      Verify an m-of-n approval quorum: pinned approver keys, the quorum's own
+      threshold >= --threshold, distinct approvers/keys/approvalIds, validity
+      windows (with startedAt: approvedAt <= startedAt < expiresAt), freshness
+      at --now, and expected action identity. --approver-key files are mapped
+      by their keyId field (keygen output) or by the key fingerprint.
+
+  timestamp request <receipt.json> [--nonce <integer>] [--cert-req]
+         [--out <request.der>] [--json]
+      Build a DER RFC 3161 TimeStampReq whose SHA-256 message imprint is
+      SHA-256(UTF-8(receiptDigest(receipt))). Nothing is sent to a TSA and no
+      network is used; deliver the request to a TSA yourself.
+
+  timestamp evidence <receipt.json> --token <file> [--token-format der|base64]
+         --out <evidence.json> [--json]
+      Build timestampVersion 1 evidence binding the receipt digest to a DER
+      TimeStampToken you already obtained (from a TSA, or the TEST-ONLY
+      tools/local-tsa.ts). Does not verify the token; run timestamp verify.
+
+  timestamp verify <receipt.json> <evidence.json> --tsa-key <public-key.json>
+         [--now <iso-time>] [--max-age-ms N] [--json]
+      Verify timestamp evidence against a pinned TSA public key (P-256 EC or
+      RSA): DER/CMS structure, signature, messageImprint == SHA-256(UTF-8(
+      receiptDigest)), genTime not in the future and within --max-age-ms. No
+      X.509 chain/CRL/name validation; genTime is TSA-asserted.
+
+  evidence verify <pack.json> --issuer-key <public-key.json>
+         [--approver-key <public-key.json>] [--now <iso-time>]
+         [--require-approval] [--expected-params <params.json>]
+         [--require-supply-verdict pass|any] [--expected-issuer-key-id ID]
+         [--expected-approver-key-id ID] [--json]
+      Verify a unified Evidence Pack (evidenceVersion 1: unsigned supply
+      attestation + unauthenticated guard audit chain + issuer-signed receipt)
+      against pinned keys. A verified pack is consistent under the pinned keys
+      and verifier rules; it does not prove the supply audit or guard were
+      honest. See SPEC.md for the full threat model.
 
 GLOBAL
   --help, -h     Show this help (or command help: omni-receipt <command> --help)
@@ -311,6 +393,84 @@ derived attestation now. Omni's own audit chain is not verified by this command.
 Private keys are read from the named files, used locally and never printed.
 Exit codes: 0 bridge succeeded; 1 export/options invalid or nothing to bundle;
 2 usage or I/O error.
+`,
+  witness: `USAGE
+  omni-receipt witness sign --receipts <receipts.json> --witness-key <private-key.json>
+    [--witness-key-id ID] [--witness-id ID] [--witness-name NAME]
+    [--issued-at <iso-time>] --out <witness.json> [--json]
+  omni-receipt witness verify <statement.json> --witness-key <public-key.json>
+    [--expected-key-id ID] [--chain-id ID] [--tree-size N] [--root-hash <64-hex>]
+    [--now <iso-time>] [--max-age-ms N] [--json]
+  omni-receipt witness quorum <statements.json> --witness-key <public-key.json>...
+    --threshold N [--chain-id ID] [--tree-size N] [--root-hash <64-hex>]
+    [--now <iso-time>] [--max-age-ms N] [--json]
+
+A witness statement (witnessVersion 1) is a signed claim by a witness key that a
+receipt chain has a given Merkle root at treeSize. sign checks chain contiguity
+(chainId, seq 1..n, prevReceipt links) but NOT receipt signatures. verify/quorum
+check structure, signature, optional expectations and freshness (issuedAt not in
+the future, within --max-age-ms). quorum requires at least --threshold DISTINCT
+pinned witnesses (by keyId and witness.id) on one head; duplicates, unpinned keys
+and conflicting heads fail it. There is no gossip transport or public log: a
+quorum is only as strong as the keys you pinned, and a colluding quorum can fork.
+Exit 0 verified/created; 1 verification failed or the chain is not witnessable;
+2 usage/I/O/key-file error.
+`,
+  'approval-quorum': `USAGE
+  omni-receipt approval-quorum create --signers <signers.json>
+    (--params <params.json> | --params-fingerprint <64-hex>)
+    --actor ID --service S --action A --resource R --threshold N
+    [--approved-at <iso-time>] [--expires-at <iso-time>] [--now <iso-time>]
+    --out <quorum.json> [--json]
+  omni-receipt approval-quorum verify <quorum.json> --approver-key <public-key.json>...
+    --threshold N [--actor ID] [--service S] [--action A] [--resource R]
+    [--params <params.json> | --params-fingerprint <64-hex>]
+    [--now <iso-time>] [--started-at <iso-time>] [--json]
+
+This is an m-of-n MULTI-SIGNATURE CERTIFICATE (each signer's ES256 approval
+attestation travels in approvals[]; threshold enforced at verification), NOT a
+compact/single aggregated threshold signature (not FROST/BLS/MuSig). The container
+is unsigned; verify checks every approval's signature with pinned approver keys
+(mapped by key file keyId or fingerprint), binding to the shared payload, expected
+action fields, distinct approver.id/keyId/approvalId (duplicates are rejected),
+approvedAt < expiresAt, approvedAt <= now < expiresAt and, with --started-at,
+approvedAt <= startedAt < expiresAt. The quorum's declared threshold must be >=
+--threshold. Exit 0 verified/created; 1 verification failed or invalid signers;
+2 usage/I/O/key-file error.
+`,
+  timestamp: `USAGE
+  omni-receipt timestamp request <receipt.json> [--nonce <integer>] [--cert-req]
+    [--out <request.der>] [--json]
+  omni-receipt timestamp evidence <receipt.json> --token <file>
+    [--token-format der|base64] --out <evidence.json> [--json]
+  omni-receipt timestamp verify <receipt.json> <evidence.json>
+    --tsa-key <public-key.json> [--now <iso-time>] [--max-age-ms N] [--json]
+
+The message imprint sent to the TSA is SHA-256(UTF-8(receiptDigest)); the token's
+messageImprint.hashedMessage must equal it. request builds a DER TimeStampReq and
+sends nothing (no network). evidence wraps a DER TimeStampToken (or its base64) in
+timestampVersion 1 evidence without verifying it. verify checks DER/CMS SignedData
+structure, the token signature against the pinned TSA key (P-256 EC or RSA), the
+imprint, and genTime (not in the future; within maxAgeMs when given). NO X.509
+certificate chain, CRL/OCSP or TSA-name validation is performed; genTime is only
+TSA-asserted; no public TSA was contacted by this tool. The committed fixture TSA
+is a TEST-ONLY local tool. Exit 0 verified/created; 1 verification failed;
+2 usage/I/O/key-file error.
+`,
+  evidence: `USAGE
+  omni-receipt evidence verify <pack.json> --issuer-key <public-key.json>
+    [--approver-key <public-key.json>] [--now <iso-time>] [--require-approval]
+    [--expected-params <params.json>] [--require-supply-verdict pass|any]
+    [--expected-issuer-key-id ID] [--expected-approver-key-id ID] [--json]
+
+Verifies an evidenceVersion 1 pack: the unsigned supply attestation and its
+digest, the shared evidenceId, the unauthenticated guard audit chain and root,
+the executed/success guard event, the issuer-signed receipt anchored at that
+root, and any embedded approval (pinned --approver-key required when present).
+A verified pack is consistent under the pinned keys and the verifier's rules; it
+does not prove the supply audit or guard were honest, and a host controlling the
+guard and issuer key can fabricate a consistent pack. Exit 0 verified; 1
+verification failed; 2 usage/I/O/key-file error.
 `,
   conformance: `USAGE
   omni-receipt conformance [--suite receipt-v1|checkpoint-v1|all] [--vectors DIR]
@@ -1517,6 +1677,396 @@ async function cmdFromOmniTask(parsed: ParsedArgs): Promise<number> {
 }
 
 // ---------------------------------------------------------------------------
+// 0.5.0 additive artefacts: witness, approval quorum, timestamp, evidence
+// ---------------------------------------------------------------------------
+
+function receiptsFromFile(value: unknown, label: string): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (isRecord(value) && Array.isArray(value.receipts)) return value.receipts;
+  throw new CliError(`${label} must be a JSON array of receipts or { "receipts": [...] }`, 2);
+}
+
+function witnessStatementsFromFile(value: unknown, label: string): unknown[] {
+  if (Array.isArray(value)) return value;
+  if (isRecord(value) && Array.isArray(value.statements)) return value.statements;
+  throw new CliError(`${label} must be a JSON array of witness statements or { "statements": [...] }`, 2);
+}
+
+function parseNonNegativeIntArg(value: string | undefined, flag: string): number | undefined {
+  const parsed = parseIntegerArg(value, flag);
+  if (parsed !== undefined && parsed < 0) throw usageError(`--${flag} must be a non-negative integer`);
+  return parsed;
+}
+
+function parsePositiveIntArg(value: string | undefined, flag: string): number | undefined {
+  const parsed = parseIntegerArg(value, flag);
+  if (parsed !== undefined && parsed < 1) throw usageError(`--${flag} must be a positive integer`);
+  return parsed;
+}
+
+function parseHexArg(value: string | undefined, flag: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (!/^[0-9a-f]{64}$/.test(value)) throw usageError(`--${flag} must be 64 lowercase hex characters`);
+  return value;
+}
+
+function pinnedKeyId(loaded: LoadedPublicKey): string {
+  return loaded.keyId ?? keyIdFromPublicKeyJwk(loaded.jwk);
+}
+
+/** Load repeatable public-key files into a keyId -> JWK map (keyId from the file or the key fingerprint). */
+function loadPinnedKeyMap(parsed: ParsedArgs, flag: string): Record<string, PublicKeyJwk> {
+  const map: Record<string, PublicKeyJwk> = {};
+  for (const path of many(parsed, flag)) {
+    const loaded = loadPublicKeyFile(path, `--${flag}`);
+    const id = pinnedKeyId(loaded);
+    if (hasOwn(map, id)) throw usageError(`--${flag} pins more than one key with keyId "${id}"`);
+    map[id] = loaded.jwk;
+  }
+  return map;
+}
+
+function writeOutputJson(pathArg: string, value: unknown): string {
+  const outPath = resolve(process.cwd(), pathArg);
+  try {
+    mkdirSync(dirname(outPath), { recursive: true });
+    writeFileSync(outPath, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o644 });
+  } catch (error) {
+    throw new CliError(`cannot write "${outPath}": ${errorText(error)}`, 2);
+  }
+  return outPath;
+}
+
+function checkIsoTimeArg(value: string | undefined, flag: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (!Number.isFinite(Date.parse(value))) throw usageError(`--${flag} "${value}" is not a parseable time`);
+  return value;
+}
+
+async function cmdWitnessSign(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 0) throw usageError('witness sign takes no positional arguments');
+  const receiptsPath = single(parsed, 'receipts');
+  if (receiptsPath === undefined) throw usageError('witness sign requires --receipts <receipts.json>');
+  const keyPath = single(parsed, 'witness-key');
+  if (keyPath === undefined) throw usageError('witness sign requires --witness-key <private-key.json>');
+  const outArg = single(parsed, 'out');
+  if (outArg === undefined) throw usageError('witness sign requires --out <witness.json>');
+  const issuedAt = checkIsoTimeArg(single(parsed, 'issued-at'), 'issued-at');
+  const key = loadPrivateKeyFile(keyPath, 'witness key');
+  const receipts = receiptsFromFile(readJsonFile(receiptsPath, 'receipts'), 'receipts');
+  const witnessId = single(parsed, 'witness-id');
+  const witnessName = single(parsed, 'witness-name');
+  const keyId = single(parsed, 'witness-key-id') ?? key.keyId ?? keyIdFromPublicKeyJwk(publicJwkOf(key.jwk));
+  let statement: any;
+  try {
+    statement = await createWitnessStatement({
+      receipts: receipts as never, privateKeyJwk: key.jwk, witness: { keyId, ...(witnessId !== undefined ? { id: witnessId } : {}), ...(witnessName !== undefined ? { name: witnessName } : {}) },
+      ...(issuedAt !== undefined ? { issuedAt } : {}),
+    });
+  } catch (error) {
+    throw new CliError(`cannot create witness statement: ${errorText(error)}`, 1);
+  }
+  const outPath = writeOutputJson(outArg, statement);
+  const summary = {
+    ok: true, out: outPath, witnessVersion: statement.witnessVersion, chainId: statement.chainId, treeSize: statement.treeSize,
+    rootHash: statement.rootHash, issuedAt: statement.issuedAt, witness: statement.witness,
+  };
+  if (parsed.flags.has('json')) printJson(summary);
+  else process.stdout.write(`witness statement: ${outPath}\n  chain ${statement.chainId} treeSize ${statement.treeSize} root ${statement.rootHash}\n`);
+  return 0;
+}
+
+async function cmdWitnessVerify(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 1) throw usageError('witness verify requires exactly one witness statement file');
+  const keyPath = single(parsed, 'witness-key');
+  if (keyPath === undefined) throw usageError('witness verify requires --witness-key <public-key.json>');
+  const loaded = loadPublicKeyFile(keyPath, 'witness key');
+  const statement = readJsonFile(parsed.positionals[0] as string, 'witness statement');
+  const expectedKeyId = single(parsed, 'expected-key-id');
+  const chainId = single(parsed, 'chain-id');
+  const treeSize = parsePositiveIntArg(single(parsed, 'tree-size'), 'tree-size');
+  const rootHash = parseHexArg(single(parsed, 'root-hash'), 'root-hash');
+  const now = parseNowArg(single(parsed, 'now'));
+  const maxAgeMs = parseNonNegativeIntArg(single(parsed, 'max-age-ms'), 'max-age-ms');
+  const result = await verifyWitnessStatement(statement, {
+    witnessPublicKeyJwk: loaded.jwk,
+    ...(expectedKeyId !== undefined ? { expectedKeyId } : {}),
+    ...(chainId !== undefined ? { expectedChainId: chainId } : {}),
+    ...(treeSize !== undefined ? { expectedTreeSize: treeSize } : {}),
+    ...(rootHash !== undefined ? { expectedRootHash: rootHash } : {}),
+    ...(now !== undefined ? { now } : {}),
+    ...(maxAgeMs !== undefined ? { maxAgeMs } : {}),
+  });
+  if (parsed.flags.has('json')) printJson(result);
+  else {
+    process.stdout.write(`witness statement: ${result.ok ? 'OK' : 'FAILED'}${result.digest !== undefined ? ` (digest ${result.digest})` : ''}\n`);
+    printIssues(result.errors);
+  }
+  return result.ok ? 0 : 1;
+}
+
+async function cmdWitnessQuorum(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 1) throw usageError('witness quorum requires exactly one statements file');
+  const threshold = parsePositiveIntArg(single(parsed, 'threshold'), 'threshold');
+  if (threshold === undefined) throw usageError('witness quorum requires --threshold N');
+  const witnessKeys = loadPinnedKeyMap(parsed, 'witness-key');
+  if (Object.keys(witnessKeys).length === 0) throw usageError('witness quorum requires at least one --witness-key <public-key.json>');
+  const statements = witnessStatementsFromFile(readJsonFile(parsed.positionals[0] as string, 'witness statements'), 'witness statements');
+  const chainId = single(parsed, 'chain-id');
+  const treeSize = parsePositiveIntArg(single(parsed, 'tree-size'), 'tree-size');
+  const rootHash = parseHexArg(single(parsed, 'root-hash'), 'root-hash');
+  const now = parseNowArg(single(parsed, 'now'));
+  const maxAgeMs = parseNonNegativeIntArg(single(parsed, 'max-age-ms'), 'max-age-ms');
+  const result = await verifyWitnessQuorum(statements, {
+    witnessKeys, threshold,
+    ...(chainId !== undefined ? { expectedChainId: chainId } : {}),
+    ...(treeSize !== undefined ? { expectedTreeSize: treeSize } : {}),
+    ...(rootHash !== undefined ? { expectedRootHash: rootHash } : {}),
+    ...(now !== undefined ? { now } : {}),
+    ...(maxAgeMs !== undefined ? { maxAgeMs } : {}),
+  });
+  if (parsed.flags.has('json')) printJson(result);
+  else {
+    process.stdout.write(`witness quorum: ${result.ok ? 'OK' : 'FAILED'} (${result.count}/${result.threshold} distinct witnesses)${result.rootHash !== undefined ? ` root ${result.rootHash}` : ''}\n`);
+    printIssues(result.errors);
+  }
+  return result.ok ? 0 : 1;
+}
+
+async function cmdApprovalQuorumCreate(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 0) throw usageError('approval-quorum create takes no positional arguments');
+  const signersPath = single(parsed, 'signers');
+  if (signersPath === undefined) throw usageError('approval-quorum create requires --signers <signers.json>');
+  const outArg = single(parsed, 'out');
+  if (outArg === undefined) throw usageError('approval-quorum create requires --out <quorum.json>');
+  const threshold = parsePositiveIntArg(single(parsed, 'threshold'), 'threshold');
+  if (threshold === undefined) throw usageError('approval-quorum create requires --threshold N');
+  for (const field of ['actor', 'service', 'action', 'resource'] as const) {
+    if (single(parsed, field) === undefined || single(parsed, field) === '') throw usageError(`approval-quorum create requires --${field} <value>`);
+  }
+  const paramsPath = single(parsed, 'params');
+  const paramsFingerprintArg = parseHexArg(single(parsed, 'params-fingerprint'), 'params-fingerprint');
+  if (paramsPath !== undefined && paramsFingerprintArg !== undefined) throw usageError('approval-quorum create takes --params or --params-fingerprint, not both');
+  if (paramsPath === undefined && paramsFingerprintArg === undefined) throw usageError('approval-quorum create requires --params <params.json> or --params-fingerprint <64-hex>');
+  for (const flag of ['approved-at', 'expires-at', 'now'] as const) checkIsoTimeArg(single(parsed, flag), flag);
+
+  const signersValue = readJsonFile(signersPath, 'signers');
+  const rawSigners = Array.isArray(signersValue) ? signersValue : isRecord(signersValue) && Array.isArray(signersValue.signers) ? signersValue.signers : null;
+  if (rawSigners === null) throw new CliError('signers must be a JSON array or { "signers": [...] }', 2);
+  const signers: Array<Record<string, unknown>> = [];
+  for (let i = 0; i < rawSigners.length; i += 1) {
+    const entry = rawSigners[i];
+    if (!isRecord(entry)) throw new CliError(`signers[${i}] must be an object`, 2);
+    if (hasOwn(entry, 'privateKeyJwk')) throw new CliError(`signers[${i}] must not embed privateKeyJwk; reference privateKeyFile instead`, 2);
+    const keyFile = entry.privateKeyFile;
+    if (typeof keyFile !== 'string' || keyFile.length === 0) throw new CliError(`signers[${i}].privateKeyFile must be a path to a private key file`, 2);
+    if (typeof entry.approver !== 'string' || entry.approver.length === 0) throw new CliError(`signers[${i}].approver must be a non-empty string`, 2);
+    for (const field of ['approverName', 'approvalId', 'note'] as const) {
+      if (entry[field] !== undefined && typeof entry[field] !== 'string') throw new CliError(`signers[${i}].${field} must be a string`, 2);
+    }
+    const loaded = loadPrivateKeyFile(resolve(process.cwd(), keyFile), `signers[${i}] key`);
+    const approverKeyId = typeof entry.approverKeyId === 'string' && entry.approverKeyId.length > 0
+      ? entry.approverKeyId
+      : loaded.keyId ?? keyIdFromPublicKeyJwk(publicJwkOf(loaded.jwk));
+    if (typeof entry.approverKeyId === 'string' && entry.approverKeyId.length === 0) throw new CliError(`signers[${i}].approverKeyId must be non-empty when supplied`, 2);
+    signers.push({
+      approver: entry.approver, approverKeyId, privateKeyJwk: loaded.jwk,
+      ...(entry.approverName !== undefined ? { approverName: entry.approverName } : {}),
+      ...(typeof entry.approvedAt === 'string' ? { approvedAt: entry.approvedAt } : {}),
+      ...(typeof entry.expiresAt === 'string' ? { expiresAt: entry.expiresAt } : {}),
+      ...(typeof entry.approvalId === 'string' ? { approvalId: entry.approvalId } : {}),
+      ...(typeof entry.note === 'string' ? { note: entry.note } : {}),
+    });
+  }
+  const paramsValue = paramsPath !== undefined ? readJsonFile(paramsPath, 'params') : undefined;
+  let quorum: any;
+  try {
+    quorum = await createApprovalQuorum({
+      actor: single(parsed, 'actor') as string, service: single(parsed, 'service') as string,
+      action: single(parsed, 'action') as string, resource: single(parsed, 'resource') as string,
+      ...(paramsPath !== undefined ? { params: paramsValue } : { paramsFingerprint: paramsFingerprintArg }),
+      signers: signers as never, threshold,
+      ...(single(parsed, 'approved-at') !== undefined ? { approvedAt: single(parsed, 'approved-at') as string } : {}),
+      ...(single(parsed, 'expires-at') !== undefined ? { expiresAt: single(parsed, 'expires-at') as string } : {}),
+      ...(single(parsed, 'now') !== undefined ? { now: single(parsed, 'now') as string } : {}),
+    });
+  } catch (error) {
+    throw new CliError(`cannot create approval quorum: ${errorText(error)}`, 1);
+  }
+  const outPath = writeOutputJson(outArg, quorum);
+  const summary = {
+    ok: true, out: outPath, approvalQuorumVersion: quorum.approvalQuorumVersion, threshold: quorum.threshold,
+    payload: quorum.payload, approvals: quorum.approvals.length, approverIds: quorum.approvals.map((a: any) => a.payload.approver.id),
+    approvalIds: quorum.approvals.map((a: any) => a.payload.approvalId),
+    note: 'm-of-n multi-signature certificate: all approval signatures travel in the artefact; not an aggregated threshold signature',
+  };
+  if (parsed.flags.has('json')) printJson(summary);
+  else process.stdout.write(`approval quorum: ${outPath}\n  threshold ${quorum.threshold} of ${quorum.approvals.length} approvals; paramsFingerprint ${quorum.payload.paramsFingerprint}\n`);
+  return 0;
+}
+
+async function cmdApprovalQuorumVerify(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 1) throw usageError('approval-quorum verify requires exactly one quorum file');
+  const threshold = parsePositiveIntArg(single(parsed, 'threshold'), 'threshold');
+  if (threshold === undefined) throw usageError('approval-quorum verify requires --threshold N');
+  const approverKeys = loadPinnedKeyMap(parsed, 'approver-key');
+  if (Object.keys(approverKeys).length === 0) throw usageError('approval-quorum verify requires at least one --approver-key <public-key.json>');
+  const paramsPath = single(parsed, 'params');
+  const paramsFingerprintArg = parseHexArg(single(parsed, 'params-fingerprint'), 'params-fingerprint');
+  if (paramsPath !== undefined && paramsFingerprintArg !== undefined) throw usageError('approval-quorum verify takes --params or --params-fingerprint, not both');
+  let expectedParamsFingerprint = paramsFingerprintArg;
+  if (paramsPath !== undefined) {
+    try {
+      expectedParamsFingerprint = paramsFingerprint(readJsonFile(paramsPath, 'params'));
+    } catch {
+      throw new CliError(`params file "${paramsPath}" is not valid JSON data for fingerprinting`, 2);
+    }
+  }
+  const now = parseNowArg(single(parsed, 'now'));
+  const startedAt = parseNowArg(single(parsed, 'started-at'));
+  for (const flag of ['actor', 'service', 'action', 'resource'] as const) {
+    if (single(parsed, flag) === '') throw usageError(`--${flag} must not be empty`);
+  }
+  const quorum = readJsonFile(parsed.positionals[0] as string, 'approval quorum');
+  const result = await verifyApprovalQuorum(quorum, {
+    approverKeys, threshold,
+    ...(single(parsed, 'actor') !== undefined ? { expectedActor: single(parsed, 'actor') as string } : {}),
+    ...(single(parsed, 'service') !== undefined ? { expectedService: single(parsed, 'service') as string } : {}),
+    ...(single(parsed, 'action') !== undefined ? { expectedAction: single(parsed, 'action') as string } : {}),
+    ...(single(parsed, 'resource') !== undefined ? { expectedResource: single(parsed, 'resource') as string } : {}),
+    ...(expectedParamsFingerprint !== undefined ? { expectedParamsFingerprint } : {}),
+    ...(now !== undefined ? { now } : {}),
+    ...(startedAt !== undefined ? { startedAt } : {}),
+  });
+  if (parsed.flags.has('json')) printJson(result);
+  else {
+    process.stdout.write(`approval quorum: ${result.ok ? 'OK' : 'FAILED'} (${result.count} valid distinct approvals, threshold ${result.threshold})\n`);
+    printIssues(result.errors);
+  }
+  return result.ok ? 0 : 1;
+}
+
+async function cmdTimestampRequest(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 1) throw usageError('timestamp request requires exactly one receipt file');
+  const nonce = single(parsed, 'nonce');
+  if (nonce !== undefined && !/^\d+$/.test(nonce)) throw usageError('--nonce must be a non-negative decimal integer');
+  const receipt = readJsonFile(parsed.positionals[0] as string, 'receipt');
+  let request: ReturnType<typeof createReceiptTimestampRequest>;
+  try {
+    request = createReceiptTimestampRequest(receipt as never, { ...(nonce !== undefined ? { nonce } : {}), ...(parsed.flags.has('cert-req') ? { certReq: true } : {}) });
+  } catch (error) {
+    throw new CliError(`cannot build timestamp request: ${errorText(error)}`, 2);
+  }
+  let outPath: string | undefined;
+  const outArg = single(parsed, 'out');
+  if (outArg !== undefined) {
+    outPath = resolve(process.cwd(), outArg);
+    try {
+      mkdirSync(dirname(outPath), { recursive: true });
+      writeFileSync(outPath, request.der);
+    } catch (error) {
+      throw new CliError(`cannot write "${outPath}": ${errorText(error)}`, 2);
+    }
+  }
+  const summary = {
+    requestVersion: request.requestVersion, hashAlgorithm: request.hashAlgorithm, hashAlgorithmOid: request.hashAlgorithmOid,
+    hashedMessage: request.hashedMessage, receiptDigest: request.receiptDigest, imprint: request.imprint,
+    ...(request.nonce !== undefined ? { nonce: request.nonce } : {}), requestBase64: request.base64,
+    ...(outPath !== undefined ? { out: outPath } : {}),
+  };
+  if (parsed.flags.has('json')) printJson(summary);
+  else {
+    process.stdout.write(`receiptDigest: ${request.receiptDigest}\nimprint: ${request.imprint}\ntimeStampReq (base64): ${request.base64}\n`);
+    if (outPath !== undefined) process.stdout.write(`request DER: ${outPath}\n`);
+  }
+  return 0;
+}
+
+async function cmdTimestampEvidence(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 1) throw usageError('timestamp evidence requires exactly one receipt file');
+  const tokenPath = single(parsed, 'token');
+  if (tokenPath === undefined) throw usageError('timestamp evidence requires --token <file>');
+  const outArg = single(parsed, 'out');
+  if (outArg === undefined) throw usageError('timestamp evidence requires --out <evidence.json>');
+  const format = single(parsed, 'token-format') ?? 'der';
+  if (format !== 'der' && format !== 'base64') throw usageError('--token-format must be der or base64');
+  const receipt = readJsonFile(parsed.positionals[0] as string, 'receipt');
+  let tokenValue: Uint8Array | string;
+  try {
+    if (format === 'der') tokenValue = new Uint8Array(readFileSync(tokenPath));
+    else tokenValue = readFileSync(tokenPath, 'utf8').trim();
+  } catch (error) {
+    throw new CliError(`cannot read token "${tokenPath}": ${errorText(error)}`, 2);
+  }
+  let evidence: ReturnType<typeof createTimestampEvidence>;
+  try {
+    evidence = createTimestampEvidence(receipt as never, tokenValue);
+  } catch (error) {
+    throw new CliError(`cannot create timestamp evidence: ${errorText(error)}`, 2);
+  }
+  const outPath = writeOutputJson(outArg, evidence);
+  const summary = { ok: true, out: outPath, timestampVersion: evidence.timestampVersion, receiptDigest: evidence.receiptDigest };
+  if (parsed.flags.has('json')) printJson(summary);
+  else process.stdout.write(`timestamp evidence: ${outPath}\n  receiptDigest ${evidence.receiptDigest}\n`);
+  return 0;
+}
+
+async function cmdTimestampVerify(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 2) throw usageError('timestamp verify requires <receipt.json> <evidence.json>');
+  const keyPath = single(parsed, 'tsa-key');
+  if (keyPath === undefined) throw usageError('timestamp verify requires --tsa-key <public-key.json>');
+  const key = loadPublicKeyFile(keyPath, 'TSA key');
+  const receipt = readJsonFile(parsed.positionals[0] as string, 'receipt');
+  const evidence = readJsonFile(parsed.positionals[1] as string, 'timestamp evidence');
+  const now = parseNowArg(single(parsed, 'now'));
+  const maxAgeMs = parseNonNegativeIntArg(single(parsed, 'max-age-ms'), 'max-age-ms');
+  const result = await verifyReceiptTimestamp(receipt, evidence, {
+    tsaPublicKeyJwk: key.jwk as unknown as TimestampPublicKeyJwk,
+    ...(now !== undefined ? { now } : {}),
+    ...(maxAgeMs !== undefined ? { maxAgeMs } : {}),
+  });
+  if (parsed.flags.has('json')) printJson(result);
+  else {
+    process.stdout.write(`timestamp evidence: ${result.ok ? 'OK' : 'FAILED'}${result.genTime !== undefined ? ` (genTime ${result.genTime})` : ''}\n`);
+    printIssues(result.errors);
+  }
+  return result.ok ? 0 : 1;
+}
+
+async function cmdEvidenceVerify(parsed: ParsedArgs): Promise<number> {
+  if (parsed.positionals.length !== 1) throw usageError('evidence verify requires exactly one evidence pack file');
+  const issuerPath = single(parsed, 'issuer-key');
+  if (issuerPath === undefined) throw usageError('evidence verify requires --issuer-key <public-key.json>');
+  const issuer = loadPublicKeyFile(issuerPath, 'issuer key');
+  const approverPath = single(parsed, 'approver-key');
+  const approver = approverPath !== undefined ? loadPublicKeyFile(approverPath, 'approver key') : undefined;
+  const now = parseNowArg(single(parsed, 'now'));
+  const expectedParamsPath = single(parsed, 'expected-params');
+  const expectedParams = expectedParamsPath !== undefined ? readJsonFile(expectedParamsPath, 'expected params') : undefined;
+  const expectedIssuerKeyId = single(parsed, 'expected-issuer-key-id');
+  const expectedApproverKeyId = single(parsed, 'expected-approver-key-id');
+  const verdict = single(parsed, 'require-supply-verdict') ?? 'pass';
+  if (verdict !== 'pass' && verdict !== 'any') throw usageError('--require-supply-verdict must be pass or any');
+  const pack = readJsonFile(parsed.positionals[0] as string, 'evidence pack');
+  const result = await verifyEvidencePack(pack, {
+    issuerPublicKeyJwk: issuer.jwk,
+    ...(approver !== undefined ? { approverPublicKeyJwk: approver.jwk } : {}),
+    ...(now !== undefined ? { now } : {}),
+    requireApproval: parsed.flags.has('require-approval'),
+    ...(expectedParamsPath !== undefined ? { expectedParams } : {}),
+    ...(expectedIssuerKeyId !== undefined ? { expectedIssuerKeyId } : {}),
+    ...(expectedApproverKeyId !== undefined ? { expectedApproverKeyId } : {}),
+    requireSupplyVerdict: verdict,
+  });
+  if (parsed.flags.has('json')) printJson(result);
+  else {
+    process.stdout.write(`evidence pack: ${result.ok ? 'OK' : 'FAILED'}${result.evidenceId !== undefined ? ` (evidenceId ${result.evidenceId})` : ''}\n`);
+    printIssues(result.errors);
+  }
+  return result.ok ? 0 : 1;
+}
+
+// ---------------------------------------------------------------------------
 // Dispatch
 // ---------------------------------------------------------------------------
 
@@ -1641,6 +2191,69 @@ async function dispatch(command: string, args: string[]): Promise<number> {
         flags: ['json'],
         aliases: ALIASES,
       }));
+    case 'witness': {
+      const sub = args[0];
+      if (sub === 'sign') {
+        return cmdWitnessSign(parseArgs(args.slice(1), {
+          value: ['receipts', 'witness-key', 'witness-key-id', 'witness-id', 'witness-name', 'issued-at', 'out'],
+          flags: ['json'], aliases: { 'witness-key-file': 'witness-key' },
+        }));
+      }
+      if (sub === 'verify') {
+        return cmdWitnessVerify(parseArgs(args.slice(1), {
+          value: ['witness-key', 'expected-key-id', 'chain-id', 'tree-size', 'root-hash', 'now', 'max-age-ms'],
+          flags: ['json'], aliases: { 'witness-key-file': 'witness-key' },
+        }));
+      }
+      if (sub === 'quorum') {
+        return cmdWitnessQuorum(parseArgs(args.slice(1), {
+          value: ['witness-key', 'threshold', 'chain-id', 'tree-size', 'root-hash', 'now', 'max-age-ms'],
+          repeatable: ['witness-key'], flags: ['json'], aliases: { 'witness-key-file': 'witness-key' },
+        }));
+      }
+      throw usageError('unknown witness subcommand (expected: witness sign, witness verify or witness quorum)');
+    }
+    case 'approval-quorum': {
+      const sub = args[0];
+      if (sub === 'create') {
+        return cmdApprovalQuorumCreate(parseArgs(args.slice(1), {
+          value: ['signers', 'params', 'params-fingerprint', 'actor', 'service', 'action', 'resource', 'threshold', 'approved-at', 'expires-at', 'now', 'out'],
+          flags: ['json'],
+        }));
+      }
+      if (sub === 'verify') {
+        return cmdApprovalQuorumVerify(parseArgs(args.slice(1), {
+          value: ['approver-key', 'threshold', 'actor', 'service', 'action', 'resource', 'params', 'params-fingerprint', 'now', 'started-at'],
+          repeatable: ['approver-key'], flags: ['json'],
+        }));
+      }
+      throw usageError('unknown approval-quorum subcommand (expected: approval-quorum create or approval-quorum verify)');
+    }
+    case 'timestamp': {
+      const sub = args[0];
+      if (sub === 'request') {
+        return cmdTimestampRequest(parseArgs(args.slice(1), { value: ['nonce', 'out'], flags: ['cert-req', 'json'] }));
+      }
+      if (sub === 'evidence') {
+        return cmdTimestampEvidence(parseArgs(args.slice(1), { value: ['token', 'token-format', 'out'], flags: ['json'] }));
+      }
+      if (sub === 'verify') {
+        return cmdTimestampVerify(parseArgs(args.slice(1), {
+          value: ['tsa-key', 'now', 'max-age-ms'], flags: ['json'], aliases: { 'tsa-public-key': 'tsa-key' },
+        }));
+      }
+      throw usageError('unknown timestamp subcommand (expected: timestamp request, timestamp evidence or timestamp verify)');
+    }
+    case 'evidence': {
+      const sub = args[0];
+      if (sub === 'verify') {
+        return cmdEvidenceVerify(parseArgs(args.slice(1), {
+          value: ['issuer-key', 'approver-key', 'now', 'expected-params', 'require-supply-verdict', 'expected-issuer-key-id', 'expected-approver-key-id'],
+          flags: ['require-approval', 'json'], aliases: ALIASES,
+        }));
+      }
+      throw usageError('unknown evidence subcommand (expected: evidence verify)');
+    }
     default:
       throw usageError(`unknown command "${command}" (run omni-receipt --help)`);
   }

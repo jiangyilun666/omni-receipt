@@ -1,0 +1,39 @@
+{
+  "body": {
+    "version": 1,
+    "id": "7b2e4e1a-6a1e-4a5e-9a11-2f2f6f0a0001",
+    "issuedAt": "2026-12-17T10:00:02.000Z",
+    "issuer": {
+      "keyId": "test-issuer-key",
+      "id": "host-1",
+      "name": "Acme agent host (test fixture)"
+    },
+    "actor": {
+      "type": "agent",
+      "id": "agent-ada",
+      "name": "Ada"
+    },
+    "action": {
+      "service": "github",
+      "action": "pr.merge",
+      "resource": "acme/web#73",
+      "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02"
+    },
+    "decision": {
+      "decision": "approved",
+      "risk": "high",
+      "reversibility": "compensable",
+      "policyId": "policy.merge"
+    },
+    "outcome": {
+      "status": "succeeded",
+      "resultSummary": "merged",
+      "startedAt": "2026-12-17T10:00:00.000Z",
+      "finishedAt": "2026-12-17T10:00:01.000Z"
+    }
+  },
+  "signature": {
+    "alg": "ES256",
+    "value": "GlIDtB05yh-gQb6erVzaf9b5d0zXbt5LjkccR8zFaimYPhScBnlhwRPyrAYod-JNCN514I1XqD9LPrS7Gje6Mg"
+  }
+}

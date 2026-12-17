@@ -1,0 +1,70 @@
+{
+  "suite": "omni-receipt-proof-fixtures",
+  "suiteVersion": "1.0.0",
+  "description": "Test-only Merkle / witness / approval-quorum fixtures over a 4-receipt chain, a forked chain with the same chainId, witness statements (including an equivocating pair), a Merkle inclusion/consistency proof and a 2-of-3 multi-signature approval quorum.",
+  "generatedBy": "tools/generate-proof-fixtures.ts",
+  "testOnly": true,
+  "warning": "TEST ONLY keys and signatures. Never use in production.",
+  "issuerKey": {
+    "file": "../receipt-v1/keys/test-issuer-key.public.json",
+    "keyId": "test-issuer-key"
+  },
+  "chainId": "vector-chain-1",
+  "treeSize": 4,
+  "rootHash": "e74ffff15fa77ba138d866a1b15d0c0cd9d1d39df7f65211146227c48a3636d9",
+  "prefixTreeSize": 2,
+  "prefixRootHash": "17d62597c85f136938df27e46b40770702f712d837ad0454ed89df65a6778e8c",
+  "forkRootHash": "9dbd317c767a835895e856c416a3d1e10ddb5eadffd3d1fa913abfae14427cee",
+  "firstReceiptDigest": "e92e2564dd20338eba6f9418b51e513bf1ada07df4bc3ea1052d5316e473d7c2",
+  "firstReceiptDigestViaHelper": "e92e2564dd20338eba6f9418b51e513bf1ada07df4bc3ea1052d5316e473d7c2",
+  "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02",
+  "canonicalParams": "{\"mergeMethod\":\"squash\",\"pullNumber\":73,\"repo\":\"acme/web\"}",
+  "verifyAt": {
+    "now": "2026-12-17T10:01:00.000Z",
+    "maxAgeMs": 600000
+  },
+  "witnessQuorum": {
+    "threshold": 2,
+    "witnessKeyIds": [
+      "test-witness-a",
+      "test-witness-b",
+      "test-witness-c"
+    ]
+  },
+  "approvalQuorum": {
+    "threshold": 2,
+    "approvedAt": "2026-12-17T09:59:00.000Z",
+    "expiresAt": "2026-12-17T10:14:00.000Z",
+    "startedAt": "2026-12-17T10:00:00.000Z",
+    "approverKeyIds": [
+      "test-quorum-approver-a",
+      "test-quorum-approver-b",
+      "test-quorum-approver-c"
+    ]
+  },
+  "files": [
+    "README.md",
+    "manifest.json",
+    "merkle.json",
+    "chain/receipts.json",
+    "chain-fork/receipts.json",
+    "witness-a.json",
+    "witness-b.json",
+    "witness-c.json",
+    "witness-a-prefix.json",
+    "witness-a-fork.json",
+    "quorum-2of3.json",
+    "keys/test-witness-a.public.json",
+    "keys/test-witness-a.private.json",
+    "keys/test-quorum-approver-a.public.json",
+    "keys/test-quorum-approver-a.private.json",
+    "keys/test-witness-b.public.json",
+    "keys/test-witness-b.private.json",
+    "keys/test-quorum-approver-b.public.json",
+    "keys/test-quorum-approver-b.private.json",
+    "keys/test-witness-c.public.json",
+    "keys/test-witness-c.private.json",
+    "keys/test-quorum-approver-c.public.json",
+    "keys/test-quorum-approver-c.private.json"
+  ]
+}

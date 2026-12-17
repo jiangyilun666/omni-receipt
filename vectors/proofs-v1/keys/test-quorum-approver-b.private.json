@@ -1,0 +1,28 @@
+{
+  "name": "test-quorum-approver-b",
+  "role": "quorum-approver-private",
+  "keyId": "test-quorum-approver-b",
+  "testOnly": true,
+  "warning": "TEST ONLY — generated for omni-receipt proofs-v1 fixtures. Never use in production.",
+  "publicKeyJwk": {
+    "key_ops": [
+      "verify"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "mgbTkH8oy2BWFknPWiaq1Ge225oC9WTIpycDdlV33SI",
+    "y": "day_HzoCcu05he_C8X5vQyQAVfIYAWo9IdPOB5dxRVQ",
+    "crv": "P-256"
+  },
+  "privateKeyJwk": {
+    "key_ops": [
+      "sign"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "mgbTkH8oy2BWFknPWiaq1Ge225oC9WTIpycDdlV33SI",
+    "y": "day_HzoCcu05he_C8X5vQyQAVfIYAWo9IdPOB5dxRVQ",
+    "crv": "P-256",
+    "d": "2-4bhebErECTr2QANyLQH7wparaIDRC0O8UpgyvAQi8"
+  }
+}

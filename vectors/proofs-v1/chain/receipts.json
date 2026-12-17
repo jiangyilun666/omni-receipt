@@ -1,0 +1,178 @@
+{
+  "chainId": "vector-chain-1",
+  "receipts": [
+    {
+      "body": {
+        "version": 1,
+        "id": "11111111-1111-4111-8111-11111111111",
+        "issuedAt": "2026-12-17T10:00:02.000Z",
+        "issuer": {
+          "keyId": "test-issuer-key",
+          "id": "host-1",
+          "name": "Acme agent host (test fixture)"
+        },
+        "actor": {
+          "type": "agent",
+          "id": "agent-ada",
+          "name": "Ada"
+        },
+        "action": {
+          "service": "github",
+          "action": "pr.merge",
+          "resource": "acme/web#73",
+          "paramsFingerprint": "64a94fd51acd93d3cb1ff2a8fd53eda28db21cca35de32c9af75efc9f4b70b02"
+        },
+        "decision": {
+          "decision": "approved",
+          "risk": "high",
+          "reversibility": "compensable",
+          "policyId": "policy.merge"
+        },
+        "outcome": {
+          "status": "succeeded",
+          "resultSummary": "ok",
+          "startedAt": "2026-12-17T10:00:00.000Z",
+          "finishedAt": "2026-12-17T10:00:01.000Z"
+        },
+        "chain": {
+          "chainId": "vector-chain-1",
+          "seq": 1,
+          "prevReceipt": null
+        }
+      },
+      "signature": {
+        "alg": "ES256",
+        "value": "0pnJ8VRfJxFRYzMVMeozQLW95AbYTE1qNO0mAQImx-LOvmo4A_pgivMCSbp7d8gcpi-Ef-c4La4JYifmwlQlWw"
+      }
+    },
+    {
+      "body": {
+        "version": 1,
+        "id": "11111111-1111-4111-8111-11111111112",
+        "issuedAt": "2026-12-17T10:00:02.000Z",
+        "issuer": {
+          "keyId": "test-issuer-key",
+          "id": "host-1",
+          "name": "Acme agent host (test fixture)"
+        },
+        "actor": {
+          "type": "agent",
+          "id": "agent-ada",
+          "name": "Ada"
+        },
+        "action": {
+          "service": "github",
+          "action": "issue.comment",
+          "resource": "acme/web#76",
+          "paramsFingerprint": "0169bf7a96625786a02a5b8ebfdaec977a4b37a9dd41bc0af210d56a0915e898"
+        },
+        "decision": {
+          "decision": "auto-approved",
+          "risk": "low",
+          "reversibility": "reversible"
+        },
+        "outcome": {
+          "status": "succeeded",
+          "resultSummary": "ok",
+          "startedAt": "2026-12-17T10:00:00.000Z",
+          "finishedAt": "2026-12-17T10:00:01.000Z"
+        },
+        "chain": {
+          "chainId": "vector-chain-1",
+          "seq": 2,
+          "prevReceipt": "e92e2564dd20338eba6f9418b51e513bf1ada07df4bc3ea1052d5316e473d7c2"
+        }
+      },
+      "signature": {
+        "alg": "ES256",
+        "value": "DfLmqox1-WGs-Xf0JGlMZEhw9y2v74WlDxwA3yKnDHHxDaLE1ojQFElW9bcxX_2gEzYTN_vRLCOTsmIj5GEnhA"
+      }
+    },
+    {
+      "body": {
+        "version": 1,
+        "id": "11111111-1111-4111-8111-11111111113",
+        "issuedAt": "2026-12-17T10:00:02.000Z",
+        "issuer": {
+          "keyId": "test-issuer-key",
+          "id": "host-1",
+          "name": "Acme agent host (test fixture)"
+        },
+        "actor": {
+          "type": "agent",
+          "id": "agent-ada",
+          "name": "Ada"
+        },
+        "action": {
+          "service": "github",
+          "action": "issue.comment",
+          "resource": "acme/web#77",
+          "paramsFingerprint": "6a058e013a4697ff66aea87380d07761eff22d81249d1389773428436a3ff574"
+        },
+        "decision": {
+          "decision": "auto-approved",
+          "risk": "low",
+          "reversibility": "reversible"
+        },
+        "outcome": {
+          "status": "succeeded",
+          "resultSummary": "ok",
+          "startedAt": "2026-12-17T10:00:00.000Z",
+          "finishedAt": "2026-12-17T10:00:01.000Z"
+        },
+        "chain": {
+          "chainId": "vector-chain-1",
+          "seq": 3,
+          "prevReceipt": "745d7973c1ecfed645d01ed26f1ed62d344c40e8471ea7dd468f246812d5c223"
+        }
+      },
+      "signature": {
+        "alg": "ES256",
+        "value": "Uxfaf9xZzz2JpLDinYeOpVJ7SdhToAc5ezUr30JT2D-cJQfzaA50i3J8-5NC_anLWf15T7UKMc03O_ANL9aSJw"
+      }
+    },
+    {
+      "body": {
+        "version": 1,
+        "id": "11111111-1111-4111-8111-11111111114",
+        "issuedAt": "2026-12-17T10:00:02.000Z",
+        "issuer": {
+          "keyId": "test-issuer-key",
+          "id": "host-1",
+          "name": "Acme agent host (test fixture)"
+        },
+        "actor": {
+          "type": "agent",
+          "id": "agent-ada",
+          "name": "Ada"
+        },
+        "action": {
+          "service": "github",
+          "action": "issue.comment",
+          "resource": "acme/web#78",
+          "paramsFingerprint": "9d075b7fa2df98d5beed418e1dfad2d71734fa959aae140d7cfaa9ee27ab0e96"
+        },
+        "decision": {
+          "decision": "auto-approved",
+          "risk": "low",
+          "reversibility": "reversible"
+        },
+        "outcome": {
+          "status": "succeeded",
+          "resultSummary": "ok",
+          "startedAt": "2026-12-17T10:00:00.000Z",
+          "finishedAt": "2026-12-17T10:00:01.000Z"
+        },
+        "chain": {
+          "chainId": "vector-chain-1",
+          "seq": 4,
+          "prevReceipt": "72a036581ef5a13c522696e622d46e80053206824c45c1b9172d723024491c22"
+        }
+      },
+      "signature": {
+        "alg": "ES256",
+        "value": "4FpU8hNcGTvdlbqydm3rntEQ3z_QR9em7ug1XFaV7WBZPwNqVqCH7hrfVo689etPqelBAhgMV_kIxJ7-3efrRw"
+      }
+    }
+  ]
+}
