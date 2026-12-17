@@ -23,6 +23,7 @@ import {
 } from '../src/evidence-chain.ts';
 import type {
   EvidenceErrorCode,
+  EvidenceIdInput,
   VerifyEvidencePackOptions,
   VerifyEvidencePackResult,
 } from '../src/evidence-chain.ts';
@@ -197,7 +198,7 @@ test('computeEvidenceId is a pure canonical-JSON hash of exactly the three membe
   const base = { action: 'email.send', paramsFingerprint: 'a'.repeat(64), supplyDigest: 'b'.repeat(64) };
   const expected = createHash('sha256').update(canonicalJson(base), 'utf8').digest('hex');
   assert.equal(computeEvidenceId(base), expected);
-  assert.equal(computeEvidenceId({ ...base, extra: 'ignored' }), expected, 'extra members are ignored');
+  assert.equal(computeEvidenceId({ ...base, extra: 'ignored' } as unknown as EvidenceIdInput), expected, 'extra members are ignored');
   assert.equal(computeEvidenceId({ supplyDigest: base.supplyDigest, action: base.action, paramsFingerprint: base.paramsFingerprint }), expected);
   // Only strings are required: a different (non-64-hex) scheme is a reproducible id, matching omni-guard's helper.
   assert.equal(computeEvidenceId({ action: 'a', paramsFingerprint: 'fp', supplyDigest: 'sd' }), sha256Hex('{"action":"a","paramsFingerprint":"fp","supplyDigest":"sd"}'));
