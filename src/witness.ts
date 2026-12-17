@@ -55,7 +55,7 @@
  * dependencies.
  */
 import { fingerprint, isSha256Hex } from './hash.ts';
-import { signatureEnvelopeProblem, signMessage, verifyMessage } from './keys.ts';
+import { keyIdFromPublicKeyJwk, signatureEnvelopeProblem, signMessage, verifyMessage } from './keys.ts';
 import { merkleRoot, verifyMerkleConsistency } from './merkle.ts';
 import type { MerkleConsistencyProof } from './merkle.ts';
 import { receiptBodyDigest } from './receipt.ts';
@@ -163,6 +163,18 @@ export interface VerifyWitnessResult {
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const hasOwn = (v: object, key: string): boolean => Object.prototype.hasOwnProperty.call(v, key);
+
+/**
+ * Keys accepted by each options object. Unknown option names are rejected
+ * (invalid-options) so a typo such as `expectedRoot` instead of
+ * `expectedRootHash` cannot silently disable a check.
+ */
+const VERIFY_WITNESS_OPTION_KEYS = [
+  'witnessPublicKeyJwk', 'expectedKeyId', 'expectedChainId', 'expectedTreeSize', 'expectedRootHash', 'now', 'maxAgeMs',
+] as const;
+const WITNESS_QUORUM_OPTION_KEYS = [
+  'witnessKeys', 'threshold', 'expectedChainId', 'expectedTreeSize', 'expectedRootHash', 'now', 'maxAgeMs',
+] as const;
 
 /** A usable P-256 public JWK in a public-key position: no private `d`. */
 function isPublicP256Jwk(value: unknown): value is PublicKeyJwk {
@@ -342,6 +354,14 @@ export async function verifyWitnessStatement(statement: unknown, options: Verify
   });
   try {
     const opts: Partial<VerifyWitnessOptions> = isRecord(options) ? (options as Partial<VerifyWitnessOptions>) : {};
+    if (isRecord(options)) {
+      for (const key of Object.keys(options)) {
+        if (!(VERIFY_WITNESS_OPTION_KEYS as readonly string[]).includes(key)) {
+          errors.push({ code: 'witness-invalid-options', path: key, message: `unknown option "${key}"` });
+        }
+      }
+      if (errors.length > 0) return result();
+    }
     const shapeIssues = validateWitnessStatement(statement);
     if (shapeIssues.length > 0) {
       errors.push(...shapeIssues);
@@ -473,11 +493,14 @@ export interface WitnessQuorumResult {
 }
 
 /**
- * Verify a witness quorum: at least `threshold` DISTINCT witnesses (distinct
- * pinned keyIds and distinct witness.id labels) must each have a valid
- * signature on statements that agree on the same chainId/treeSize/rootHash
- * (and on any expected values supplied). Duplicate signers are rejected (the
- * quorum fails) rather than silently dropped. Never throws for malformed input.
+ * Verify a witness quorum: at least `threshold` DISTINCT witnesses must each
+ * have a valid signature on statements that agree on the same
+ * chainId/treeSize/rootHash (and on any expected values supplied). Distinct
+ * means distinct pinned key MATERIAL (key fingerprint), distinct keyId labels
+ * and distinct witness.id labels: the same public key pinned under two keyIds
+ * is one signer, not two. Duplicate signers are rejected (the quorum fails)
+ * rather than silently dropped. Unknown option names are rejected
+ * (`witness-quorum-invalid-options`). Never throws for malformed input.
  *
  * A quorum proves only that the pinned keys signed the same claim. It does not
  * prove honesty, independence, receipt validity or that the receipts exist,
@@ -500,6 +523,14 @@ export async function verifyWitnessQuorum(statements: unknown, options: WitnessQ
     errors,
   });
   try {
+    if (isRecord(options)) {
+      for (const key of Object.keys(options)) {
+        if (!(WITNESS_QUORUM_OPTION_KEYS as readonly string[]).includes(key)) {
+          errors.push({ code: 'witness-quorum-invalid-options', path: key, message: `unknown option "${key}"` });
+        }
+      }
+      if (errors.length > 0) return result();
+    }
     if (!Array.isArray(statements)) {
       errors.push({ code: 'invalid-witness', message: 'statements must be an array of witness statements' });
       return result();
@@ -525,7 +556,12 @@ export async function verifyWitnessQuorum(statements: unknown, options: WitnessQ
 
     let allShapeValid = true;
     let allSignaturesValid = true;
-    interface Verified { index: number; keyId: string; witnessId?: string; chainId: string; treeSize: number; rootHash: string }
+    interface Verified {
+      index: number; keyId: string; witnessId?: string;
+      /** Fingerprint of the pinned key MATERIAL (not the label); two keyIds pinning the same key share it. */
+      keyFingerprint: string;
+      chainId: string; treeSize: number; rootHash: string;
+    }
     const verified: Verified[] = [];
     for (let i = 0; i < statements.length; i += 1) {
       const shapeIssues = validateWitnessStatement(statements[i]);
@@ -559,7 +595,7 @@ export async function verifyWitnessQuorum(statements: unknown, options: WitnessQ
         continue;
       }
       verified.push({
-        index: i, keyId,
+        index: i, keyId, keyFingerprint: keyIdFromPublicKeyJwk(pinned),
         ...(statement.witness.id !== undefined && statement.witness.id.length > 0 ? { witnessId: statement.witness.id } : {}),
         chainId: statement.chainId, treeSize: statement.treeSize, rootHash: statement.rootHash,
       });
@@ -598,24 +634,34 @@ export async function verifyWitnessQuorum(statements: unknown, options: WitnessQ
     }
     checks.head = matching.length === verified.length && verified.length > 0;
 
-    // Distinct witnesses: dedupe by keyId and by witness.id; a duplicate is rejected.
+    // Distinct witnesses: dedupe by keyId, by witness.id AND by the pinned key MATERIAL
+    // (the same key pinned under two keyIds is one signer); a duplicate is rejected, not counted.
     const seenKeyIds = new Set<string>();
     const seenWitnessIds = new Set<string>();
+    const seenKeyMaterials = new Set<string>();
     const counted: Verified[] = [];
     let distinct = true;
     for (const item of matching) {
+      let duplicate = false;
       if (seenKeyIds.has(item.keyId)) {
-        distinct = false;
+        duplicate = true;
         errors.push({ code: 'witness-quorum-duplicate-signer', statementIndex: item.index, message: `duplicate signer: witness keyId "${item.keyId}" appears more than once in the quorum` });
-        continue;
       }
       if (item.witnessId !== undefined && seenWitnessIds.has(item.witnessId)) {
-        distinct = false;
+        duplicate = true;
         errors.push({ code: 'witness-quorum-duplicate-signer', statementIndex: item.index, message: `duplicate signer: witness id "${item.witnessId}" appears on statements from more than one keyId` });
+      }
+      if (seenKeyMaterials.has(item.keyFingerprint)) {
+        duplicate = true;
+        errors.push({ code: 'witness-quorum-duplicate-signer', statementIndex: item.index, message: `duplicate signer: the same pinned witness key material (fingerprint ${item.keyFingerprint}) is counted under more than one keyId` });
+      }
+      if (duplicate) {
+        distinct = false;
         continue;
       }
       seenKeyIds.add(item.keyId);
       if (item.witnessId !== undefined) seenWitnessIds.add(item.witnessId);
+      seenKeyMaterials.add(item.keyFingerprint);
       counted.push(item);
     }
     checks.distinct = distinct;

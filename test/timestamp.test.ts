@@ -278,6 +278,13 @@ test('verifyTimestampToken: wrong keys, wrong imprint, tampered signature and un
   assert.ok(ecKeyForRsa.errors.some((e) => e.code === 'timestamp-key-invalid'));
   const rsaKeyForEc = await verifyTimestampToken(token, { tsaPublicKeyJwk: fixtureTsaRsaPublic.publicKeyJwk });
   assert.ok(rsaKeyForEc.errors.some((e) => e.code === 'timestamp-key-invalid'));
+  // Unknown option names are rejected (fail closed) before the token is parsed.
+  for (const typo of ['expectedHash', 'expectedHashed', 'maxAgeMs', 'key']) {
+    const typoResult = await verifyTimestampToken(token, { tsaPublicKeyJwk: fixtureTsaEcPublic.publicKeyJwk, [typo]: 'x' } as never);
+    assert.equal(typoResult.ok, false, `unknown option ${typo}`);
+    assert.ok(typoResult.errors.some((e) => e.code === 'timestamp-invalid-options' && e.path === typo), JSON.stringify(typoResult.errors));
+    assert.deepEqual(typoResult.checks, { structure: false, signature: false });
+  }
   // Missing pin, private material in the pin position, bad options.
   assert.ok((await verifyTimestampToken(token, {} as never)).errors.some((e) => e.code === 'timestamp-key-missing'));
   assert.ok((await verifyTimestampToken(token, { tsaPublicKeyJwk: { ...fixtureTsaEcPublic.publicKeyJwk, d: 'secret' } } as never)).errors.some((e) => e.code === 'timestamp-key-invalid'));
@@ -489,6 +496,30 @@ test('verifyReceiptTimestamp rejects stale/future times, wrong receipts, tampere
   const badAge = await verifyReceiptTimestamp(fixtureReceipt, fixtureEvidenceEc, { ...options, maxAgeMs: -1 });
   assert.equal(badAge.ok, false);
   assert.ok(badAge.errors.some((e) => e.code === 'timestamp-invalid-options'));
+  // Unknown option names are rejected (fail closed): a typo cannot silently disable freshness or the key pin.
+  for (const typo of ['maxAge', 'nowMs', 'key', 'expectedRoot']) {
+    const typoResult = await verifyReceiptTimestamp(fixtureReceipt, fixtureEvidenceEc, { ...options, [typo]: 1000 } as never);
+    assert.equal(typoResult.ok, false, `unknown option ${typo}`);
+    assert.ok(typoResult.errors.some((e) => e.code === 'timestamp-invalid-options' && e.path === typo), JSON.stringify(typoResult.errors));
+    assert.equal(typoResult.checks.evidence, false, 'unknown options fail before any check runs');
+    assert.equal(typoResult.checks.signature, false);
+  }
+  // Malformed evidence.receiptDigest with no usable TSA key: only the real errors are reported (no spurious
+  // timestamp-imprint-mismatch, because the expected imprint is not computable).
+  const badDigestEvidence = { ...fixtureEvidenceEc, receiptDigest: 'not-hex' };
+  const noKeyBadDigest = await verifyReceiptTimestamp(fixtureReceipt, badDigestEvidence, { now: NOW } as never);
+  assert.equal(noKeyBadDigest.ok, false);
+  assert.ok(noKeyBadDigest.errors.some((e) => e.code === 'timestamp-malformed' && e.path === 'receiptDigest'));
+  assert.ok(noKeyBadDigest.errors.some((e) => e.code === 'timestamp-key-missing'));
+  assert.equal(noKeyBadDigest.errors.some((e) => e.code === 'timestamp-imprint-mismatch'), false, 'no spurious imprint-mismatch when expectedImprint is not computable');
+  assert.equal(noKeyBadDigest.checks.imprint, false);
+  assert.equal(noKeyBadDigest.checks.token, true, 'the token structure is still parsed');
+  const keyBadDigest = await verifyReceiptTimestamp(fixtureReceipt, badDigestEvidence, options);
+  assert.equal(keyBadDigest.ok, false);
+  assert.equal(keyBadDigest.errors.some((e) => e.code === 'timestamp-imprint-mismatch'), false);
+  assert.equal(keyBadDigest.checks.imprint, false);
+  assert.equal(keyBadDigest.checks.token, true);
+  assert.equal(keyBadDigest.checks.signature, true);
   // Malformed receipt objects never throw.
   for (const badReceipt of [null, 42, 'receipt']) {
     const result = await verifyReceiptTimestamp(badReceipt, fixtureEvidenceEc, options);

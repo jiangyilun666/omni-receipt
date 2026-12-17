@@ -179,6 +179,19 @@ test('verifyWitnessStatement: valid, pinned key, expected fields and all tamper 
   assert.ok(codes(await verifyWitnessStatement(statementA, { witnessPublicKeyJwk: witnessA.publicKeyJwk, now: 'not a time' })).includes('witness-invalid-options'));
   assert.ok(codes(await verifyWitnessStatement(statementA, { witnessPublicKeyJwk: witnessA.publicKeyJwk, now: NOW, maxAgeMs: -1 })).includes('witness-invalid-options'));
   assert.equal((await verifyWitnessStatement(statementA, null as never)).ok, false);
+
+  // Unknown option names are rejected (fail closed), so a typo cannot silently disable a check.
+  for (const [typo, value] of [
+    ['expectedRoot', chainMerkleRoot(chain)], ['expectedTree', 5], ['maxAge', 600000], ['expectedKey', 'witness-a'],
+  ] as const) {
+    const typoResult = await verifyWitnessStatement(statementA, { ...singleOptions, [typo]: value } as never);
+    assert.equal(typoResult.ok, false, `unknown option ${typo} must be rejected`);
+    assert.ok(codes(typoResult).includes('witness-invalid-options'), `expected witness-invalid-options for ${typo}`);
+    assert.ok(typoResult.errors.some((issue) => issue.path === typo), `path names the unknown option ${typo}`);
+    assert.deepEqual(typoResult.checks, { structure: false, signature: false, freshness: false });
+  }
+  // Documented options are still accepted.
+  assert.equal((await verifyWitnessStatement(statementA, expectations)).ok, true);
 });
 
 test('verifyWitnessStatement never throws for malformed statements', async () => {
@@ -299,6 +312,49 @@ test('verifyWitnessQuorum rejects duplicate signers, unknown keys, invalid state
   const one = await verifyWitnessQuorum([statementC], { witnessKeys, threshold: 1, now: NOW });
   assert.equal(one.ok, true);
   assert.equal(one.count, 1);
+  // Unknown option names are rejected (fail closed); a typo cannot silently disable the expected-head checks.
+  for (const typo of ['expectedRoot', 'expectedTree', 'started', 'maxAge', 'keys']) {
+    const typoResult = await verifyWitnessQuorum([statementA, statementB], { ...quorumOptions, [typo]: 'x' } as never);
+    assert.equal(typoResult.ok, false, `unknown option ${typo}`);
+    assert.ok(codes(typoResult).includes('witness-quorum-invalid-options'), `expected witness-quorum-invalid-options for ${typo}`);
+    assert.ok(typoResult.errors.some((issue) => issue.path === typo));
+    assert.equal(typoResult.count, 0);
+  }
+  // A typo must not turn a wrong head into success: the real expected names still enforce it.
+  assert.equal((await verifyWitnessQuorum([statementA, statementB], { ...quorumOptions, expectedRootHash: 'aa'.repeat(32) })).ok, false);
+});
+
+test('witness quorum counts distinct signers by pinned key material, not just by keyId/witness.id labels', async () => {
+  // The same witness key signs under a second keyId label with its own witness id.
+  const alias = await createWitnessStatement({
+    receipts: chain, privateKeyJwk: witnessA.privateKeyJwk, witness: { keyId: 'witness-a-alias', id: 'witness-org-alias' }, issuedAt: ISSUED_AT,
+  });
+  const aliasKeys = { ...witnessKeys, 'witness-a-alias': witnessA.publicKeyJwk };
+  // Each statement is individually valid under its own pinned keyId.
+  assert.equal((await verifyWitnessStatement(alias, { witnessPublicKeyJwk: witnessA.publicKeyJwk, expectedKeyId: 'witness-a-alias', now: NOW })).ok, true);
+  assert.equal((await verifyWitnessStatement(statementA, { witnessPublicKeyJwk: witnessA.publicKeyJwk, expectedKeyId: 'witness-a', now: NOW })).ok, true);
+
+  // Same key material under two labels is ONE signer: count 1, duplicate error, threshold 2 not met.
+  const onlySameKey = await verifyWitnessQuorum([statementA, alias], { witnessKeys: aliasKeys, threshold: 2, now: NOW });
+  assert.equal(onlySameKey.ok, false);
+  assert.equal(onlySameKey.count, 1);
+  assert.equal(onlySameKey.checks.distinct, false);
+  assert.equal(onlySameKey.checks.threshold, false);
+  assert.ok(codes(onlySameKey).includes('witness-quorum-duplicate-signer'));
+  assert.ok(codes(onlySameKey).includes('witness-quorum-threshold-not-met'));
+  assert.deepEqual(onlySameKey.witnessKeyIds, ['witness-a']);
+
+  // With a genuinely distinct second key the threshold is met (count 2) but the duplicate alias still fails the quorum.
+  const withB = await verifyWitnessQuorum([statementA, alias, statementB], { witnessKeys: aliasKeys, threshold: 2, now: NOW });
+  assert.equal(withB.ok, false);
+  assert.equal(withB.count, 2);
+  assert.ok(codes(withB).includes('witness-quorum-duplicate-signer'));
+  assert.deepEqual(withB.witnessKeyIds, ['witness-a', 'witness-b']);
+
+  // Distinct key material under distinct labels is still a valid 2-of-2 quorum.
+  const distinct = await verifyWitnessQuorum([statementA, statementB], { witnessKeys, threshold: 2, now: NOW });
+  assert.equal(distinct.ok, true, JSON.stringify(distinct.errors));
+  assert.equal(distinct.count, 2);
 });
 
 test('findWitnessEquivocations detects the same keyId signing different roots for the same chainId+treeSize', async () => {

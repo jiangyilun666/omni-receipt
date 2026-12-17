@@ -167,6 +167,20 @@ test('verifyApprovalQuorum: valid quorum, threshold semantics and naming of the 
   assert.deepEqual(minimal.checks, { structure: true, approvals: true, timestamps: true, distinct: true, threshold: true, expected: true });
   // The quorum is a multi-signature certificate: all signatures travel in the artefact.
   assert.equal(quorum3.approvals.length, 3);
+
+  // Unknown option names are rejected (fail closed): a typo cannot silently disable a check.
+  for (const [typo, value] of [
+    ['started', STARTED_AT], ['expectedParams', paramsFingerprint(PARAMS)], ['expectedRole', 'x'], ['maxAge', 1000],
+  ] as const) {
+    const typoResult = await verifyApprovalQuorum(quorum2, { ...baseOptions, [typo]: value } as never);
+    assert.equal(typoResult.ok, false, `unknown option ${typo} must be rejected`);
+    assert.ok(codes(typoResult).includes('quorum-invalid-options'), `expected quorum-invalid-options for ${typo}`);
+    assert.ok(typoResult.errors.some((issue) => issue.path === typo), `path names the unknown option ${typo}`);
+    assert.equal(typoResult.count, 0);
+    assert.equal(typoResult.checks.structure, false, 'unknown options fail before any check runs');
+  }
+  // Documented options are still accepted.
+  assert.equal((await verifyApprovalQuorum(quorum2, baseOptions)).ok, true);
 });
 
 test('verifyApprovalQuorum rejects wrong action identity, window problems and wrong timestamps', async () => {
@@ -324,6 +338,51 @@ test('verifyApprovalQuorum rejects duplicate signers by approver id, keyId or ap
   assert.equal(twoDistinctResult.count, 4);
 });
 
+test('approval quorum counts distinct signers by pinned key material, not just by approver/keyId labels', async () => {
+  // A second approver id + keyId label that signs with the SAME private key as approver A.
+  const alias = await issueApprovalAttestation({
+    approver: 'human-alias', approverKeyId: 'approver-key-a2', privateKeyJwk: keyA.privateKeyJwk, actor: ACTION.actor,
+    service: ACTION.service, action: ACTION.action, resource: ACTION.resource, params: PARAMS,
+    approvedAt: APPROVED_AT, expiresAt: EXPIRES_AT, approvalId: 'approval-alias', now: APPROVED_AT,
+  } as never);
+  const aliasKeys = { ...approverKeys, 'approver-key-a2': keyA.publicKeyJwk };
+
+  // Same key material pinned under two keyIds: one signer, not two.
+  const onlySameKey = clone(quorum2) as ApprovalQuorum;
+  onlySameKey.approvals = [clone(quorum2.approvals[0]!), alias];
+  onlySameKey.threshold = 2;
+  const sameKeyResult = await verifyApprovalQuorum(onlySameKey, { ...baseOptions, approverKeys: aliasKeys });
+  assert.equal(sameKeyResult.ok, false);
+  assert.equal(sameKeyResult.count, 1);
+  assert.equal(sameKeyResult.checks.distinct, false);
+  assert.equal(sameKeyResult.checks.threshold, false);
+  assert.ok(codes(sameKeyResult).includes('quorum-duplicate-key'));
+  assert.ok(codes(sameKeyResult).includes('quorum-threshold-not-met'));
+  assert.deepEqual(sameKeyResult.approverKeyIds, ['approver-key-a']);
+
+  // Approver A, the same key under a second label, and a genuinely distinct approver B: threshold 2 is reached by
+  // A + B (count 2), but the duplicate key material is still an error (fail closed).
+  const three = clone(quorum2) as ApprovalQuorum;
+  three.approvals = [clone(quorum2.approvals[0]!), alias, clone(quorum2.approvals[1]!)];
+  three.threshold = 2;
+  const withB = await verifyApprovalQuorum(three, { ...baseOptions, approverKeys: aliasKeys });
+  assert.equal(withB.ok, false);
+  assert.equal(withB.count, 2);
+  assert.ok(codes(withB).includes('quorum-duplicate-key'));
+  assert.deepEqual(withB.approverKeyIds, ['approver-key-a', 'approver-key-b']);
+  assert.deepEqual(withB.approverIds, ['human-maya', 'human-noah']);
+
+  // Distinct key material under distinct labels is still a valid quorum (no regression).
+  const distinct = await verifyApprovalQuorum(quorum2, baseOptions);
+  assert.equal(distinct.ok, true);
+  assert.equal(distinct.count, 3);
+
+  // The issuing helper refuses the same key material under two different keyId labels up front.
+  await assert.rejects(() => createApprovalQuorum(quorumInput({
+    signers: [signerA, { ...signerB, approver: 'human-clone', approverKeyId: 'approver-key-a2', approvalId: 'approval-clone', privateKeyJwk: keyA.privateKeyJwk }],
+  })), /same P-256 key material/);
+});
+
 test('verifyApprovalQuorum never throws for malformed quorums or options', async () => {
   const malformed: unknown[] = [
     null, undefined, 42, 'quorum', [], {}, { ...quorum2, approvalQuorumVersion: 2 }, { ...quorum2, threshold: 0 },
@@ -444,6 +503,17 @@ test('verifyReceiptWithApprovalQuorum verifies the receipt, the quorum and their
   assert.equal(noOptions.ok, false);
   const badNow = await verifyReceiptWithApprovalQuorum(receipt, quorum2, { ...options, now: 'garbage' });
   assert.equal(badNow.ok, false);
+  // Unknown option names are rejected (fail closed): the wrapper has no startedAt/maxAge-style option of its own,
+  // so passing one is an invalid option rather than a silently ignored field.
+  for (const typo of ['startedAt', 'expectedRoot', 'started', 'maxAgeMs']) {
+    const typoResult = await verifyReceiptWithApprovalQuorum(receipt, quorum2, { ...options, [typo]: NOW } as never);
+    assert.equal(typoResult.ok, false, `unknown option ${typo}`);
+    assert.ok(typoResult.errors.some((issue) => issue.code === 'quorum-invalid-options' && issue.path === typo && issue.source === 'quorum'));
+    assert.equal(typoResult.quorum, null, 'the quorum is not run when the options are invalid');
+    assert.equal(typoResult.checks.quorum, false);
+    assert.equal(typoResult.checks.linkage, false);
+    assert.equal(typoResult.receipt.ok, true, 'the receipt step is still reported for context');
+  }
   // Sanity: the embedded approval digest matches what the quorum holds (linkage compares approvalId + payload digest).
   assert.equal(approvalDigest(quorum2.approvals[0]!.payload), approvalDigest(embedded.body.approval!.payload));
 });

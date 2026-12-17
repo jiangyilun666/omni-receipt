@@ -155,6 +155,14 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const hasOwn = (v: object, key: string): boolean => Object.prototype.hasOwnProperty.call(v, key);
 
+/**
+ * Keys accepted by each options object. Unknown option names are rejected
+ * (`timestamp-invalid-options`) so a typo such as `maxAge` instead of
+ * `maxAgeMs` cannot silently disable a freshness check.
+ */
+const VERIFY_TIMESTAMP_TOKEN_OPTION_KEYS = ['tsaPublicKeyJwk', 'expectedHashedMessage'] as const;
+const VERIFY_RECEIPT_TIMESTAMP_OPTION_KEYS = ['tsaPublicKeyJwk', 'now', 'maxAgeMs'] as const;
+
 // ---------------------------------------------------------------------------
 // Standard base64 (strict)
 // ---------------------------------------------------------------------------
@@ -698,6 +706,14 @@ export async function verifyTimestampToken(tokenDer: Uint8Array, options: Verify
     ...extra,
   });
   try {
+    if (isRecord(options)) {
+      for (const key of Object.keys(options)) {
+        if (!(VERIFY_TIMESTAMP_TOKEN_OPTION_KEYS as readonly string[]).includes(key)) {
+          errors.push({ code: 'timestamp-invalid-options', path: key, message: `unknown option "${key}"` });
+        }
+      }
+      if (errors.length > 0) return result();
+    }
     if (!(tokenDer instanceof Uint8Array)) {
       errors.push({ code: 'timestamp-token-malformed', message: 'timestamp token must be a Uint8Array of DER bytes' });
       return result();
@@ -861,6 +877,14 @@ export async function verifyReceiptTimestamp(
     errors,
   });
   try {
+    if (isRecord(options)) {
+      for (const key of Object.keys(options)) {
+        if (!(VERIFY_RECEIPT_TIMESTAMP_OPTION_KEYS as readonly string[]).includes(key)) {
+          errors.push({ code: 'timestamp-invalid-options', path: key, message: `unknown option "${key}"` });
+        }
+      }
+      if (errors.length > 0) return result();
+    }
     if (opts.tsaPublicKeyJwk === undefined) {
       errors.push({ code: 'timestamp-key-missing', path: 'tsaPublicKeyJwk', message: 'a pinned TSA public key is required to verify timestamp evidence' });
     } else if (!isTimestampPublicKeyJwk(opts.tsaPublicKeyJwk)) {
@@ -950,9 +974,14 @@ export async function verifyReceiptTimestamp(
           genTime = info.genTime;
           serialNumber = info.serialNumber;
           policy = info.policy;
-          checks.imprint = expectedImprint !== undefined && info.hashedMessage === expectedImprint;
-          if (checks.imprint === false) {
-            errors.push({ code: 'timestamp-imprint-mismatch', path: 'tstInfo.messageImprint.hashedMessage', message: 'token messageImprint does not match SHA-256(UTF-8(receiptDigest))' });
+          // Only compare/report the imprint when the expected imprint is actually computable
+          // (evidence.receiptDigest must be valid 64-hex); otherwise checks.imprint stays false
+          // without a spurious mismatch error.
+          if (expectedImprint !== undefined) {
+            checks.imprint = info.hashedMessage === expectedImprint;
+            if (!checks.imprint) {
+              errors.push({ code: 'timestamp-imprint-mismatch', path: 'tstInfo.messageImprint.hashedMessage', message: 'token messageImprint does not match SHA-256(UTF-8(receiptDigest))' });
+            }
           }
         } catch (error) {
           errors.push({ code: 'timestamp-token-malformed', message: error instanceof Error ? error.message : 'timestamp token could not be parsed' });

@@ -68,7 +68,7 @@ import {
   DEFAULT_APPROVAL_TTL_MS, approvalDigest, approvalSigningMessage, signApproval, validateApprovalAttestation,
 } from './approval.ts';
 import { isSha256Hex, paramsFingerprint } from './hash.ts';
-import { verifyMessage } from './keys.ts';
+import { keyIdFromPublicKeyJwk, verifyMessage } from './keys.ts';
 import { verifyReceipt } from './receipt.ts';
 import { resolveNow, timeToMs } from './time.ts';
 import { APPROVAL_VERSION } from './types.ts';
@@ -224,6 +224,19 @@ const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const hasOwn = (v: object, key: string): boolean => Object.prototype.hasOwnProperty.call(v, key);
 
+/**
+ * Keys accepted by each options object. Unknown option names are rejected
+ * (`quorum-invalid-options`) so a typo such as `started` instead of
+ * `startedAt` cannot silently disable the execution-window check.
+ */
+const VERIFY_QUORUM_OPTION_KEYS = [
+  'approverKeys', 'threshold', 'expectedActor', 'expectedService', 'expectedAction', 'expectedResource',
+  'expectedParamsFingerprint', 'now', 'startedAt',
+] as const;
+const VERIFY_RECEIPT_WITH_QUORUM_OPTION_KEYS = [
+  'issuerPublicKeyJwk', 'approverKeys', 'threshold', 'now', 'expectedIssuerKeyId',
+] as const;
+
 /** A usable P-256 public JWK in a public-key position: no private `d`. */
 function isPublicP256Jwk(value: unknown): value is PublicKeyJwk {
   return isRecord(value) && value.kty === 'EC' && value.crv === 'P-256'
@@ -274,6 +287,7 @@ export async function createApprovalQuorum(input: CreateApprovalQuorumInput): Pr
 
   const seenApprovers = new Set<string>();
   const seenKeyIds = new Set<string>();
+  const seenKeyMaterials = new Set<string>();
   const seenApprovalIds = new Set<string>();
   const approvals: ApprovalAttestation[] = [];
   for (let i = 0; i < input.signers.length; i += 1) {
@@ -295,8 +309,15 @@ export async function createApprovalQuorum(input: CreateApprovalQuorumInput): Pr
     }
     if (seenApprovers.has(signer.approver)) throw new RangeError(`createApprovalQuorum: duplicate approver id "${signer.approver}"`);
     if (seenKeyIds.has(signer.approverKeyId)) throw new RangeError(`createApprovalQuorum: duplicate approverKeyId "${signer.approverKeyId}"`);
+    // Distinct signers are distinct by key MATERIAL too: the same private key under two keyIds would be one signer.
+    const signerPrivate = signer.privateKeyJwk as PrivateKeyJwk;
+    const signerKeyFingerprint = keyIdFromPublicKeyJwk({ kty: 'EC', crv: 'P-256', x: signerPrivate.x, y: signerPrivate.y });
+    if (seenKeyMaterials.has(signerKeyFingerprint)) {
+      throw new RangeError(`createApprovalQuorum: signers[${i}] uses the same P-256 key material as an earlier signer`);
+    }
     seenApprovers.add(signer.approver);
     seenKeyIds.add(signer.approverKeyId);
+    seenKeyMaterials.add(signerKeyFingerprint);
 
     const baseMs = input.now !== undefined ? timeToMs(input.now, 'now') : Date.now();
     const approvedAtMs = signer.approvedAt !== undefined
@@ -422,6 +443,14 @@ export async function verifyApprovalQuorum(
     errors,
   });
   try {
+    if (isRecord(options)) {
+      for (const key of Object.keys(options)) {
+        if (!(VERIFY_QUORUM_OPTION_KEYS as readonly string[]).includes(key)) {
+          errors.push({ code: 'quorum-invalid-options', path: key, message: `unknown option "${key}"` });
+        }
+      }
+      if (errors.length > 0) return result();
+    }
     const shape = validateApprovalQuorum(quorum);
     if (shape.issues.length > 0) {
       errors.push(...shape.issues);
@@ -471,7 +500,11 @@ export async function verifyApprovalQuorum(
 
     let allValid = true;
     let allTimestamps = true;
-    interface Counted { index: number; approverId: string; keyId: string; approvalId: string }
+    interface Counted {
+      index: number; approverId: string; keyId: string; approvalId: string;
+      /** Fingerprint of the pinned approver key MATERIAL (not the label); two keyIds pinning the same key share it. */
+      keyFingerprint: string;
+    }
     const candidates: Counted[] = [];
     for (let i = 0; i < value.approvals.length; i += 1) {
       const approval = value.approvals[i];
@@ -566,14 +599,16 @@ export async function verifyApprovalQuorum(
           continue;
         }
       }
-      candidates.push({ index: i, approverId: payload.approver.id, keyId, approvalId: payload.approvalId });
+      candidates.push({ index: i, approverId: payload.approver.id, keyId, approvalId: payload.approvalId, keyFingerprint: keyIdFromPublicKeyJwk(pinned) });
     }
     checks.approvals = allValid;
     checks.timestamps = allTimestamps;
 
-    // Distinctness: dedupe by approver.id, keyId and approvalId; a duplicate is rejected, not counted.
+    // Distinctness: dedupe by approver.id, keyId, approvalId AND the pinned key MATERIAL
+    // (the same key pinned under two keyIds is one signer); a duplicate is rejected, not counted.
     const seenApprovers = new Set<string>();
     const seenKeys = new Set<string>();
+    const seenKeyMaterials = new Set<string>();
     const seenApprovalIds = new Set<string>();
     const counted: Counted[] = [];
     let distinct = true;
@@ -587,6 +622,10 @@ export async function verifyApprovalQuorum(
         duplicate = true;
         errors.push({ code: 'quorum-duplicate-key', approvalIndex: candidate.index, path: `approvals[${candidate.index}].payload.approver.keyId`, message: `approver keyId "${candidate.keyId}" appears more than once in the quorum` });
       }
+      if (seenKeyMaterials.has(candidate.keyFingerprint)) {
+        duplicate = true;
+        errors.push({ code: 'quorum-duplicate-key', approvalIndex: candidate.index, path: `approvals[${candidate.index}].payload.approver.keyId`, message: `the same pinned approver key material (fingerprint ${candidate.keyFingerprint}) is counted under more than one keyId` });
+      }
       if (seenApprovalIds.has(candidate.approvalId)) {
         duplicate = true;
         errors.push({ code: 'quorum-duplicate-approval-id', approvalIndex: candidate.index, path: `approvals[${candidate.index}].payload.approvalId`, message: `approvalId "${candidate.approvalId}" appears more than once in the quorum` });
@@ -597,6 +636,7 @@ export async function verifyApprovalQuorum(
       }
       seenApprovers.add(candidate.approverId);
       seenKeys.add(candidate.keyId);
+      seenKeyMaterials.add(candidate.keyFingerprint);
       seenApprovalIds.add(candidate.approvalId);
       counted.push(candidate);
     }
@@ -695,6 +735,15 @@ export async function verifyReceiptWithApprovalQuorum(
     requireApproval: false,
   });
   try {
+    // Unknown option names are rejected before any check runs (fail closed on typos).
+    const unknownOptions: VerifyReceiptWithQuorumIssue[] = [];
+    if (isRecord(options)) {
+      for (const key of Object.keys(options)) {
+        if (!(VERIFY_RECEIPT_WITH_QUORUM_OPTION_KEYS as readonly string[]).includes(key)) {
+          unknownOptions.push({ code: 'quorum-invalid-options', source: 'quorum', path: key, message: `unknown option "${key}"` });
+        }
+      }
+    }
     // Find the embedded approval's key so verifyReceipt can verify it against the pinned map.
     let embeddedKey: PublicKeyJwk | undefined;
     if (isRecord(receipt) && isRecord(receipt.body) && isRecord(receipt.body.approval) && isRecord(receipt.body.approval.payload)
@@ -710,10 +759,16 @@ export async function verifyReceiptWithApprovalQuorum(
       requireApproval: false,
     });
     checks.receipt = receiptResult.ok;
+    errors.push(...unknownOptions);
     for (const issue of receiptResult.errors) {
       errors.push({ code: issue.code, message: issue.message, source: 'receipt', ...(issue.path !== undefined ? { path: `receipt.${issue.path}` } : {}) });
     }
 
+    if (unknownOptions.length > 0) {
+      // Invalid options: report the receipt step for context, but do not run the quorum (fail closed).
+      checks.linkage = false;
+      return { ok: false, receipt: receiptResult, quorum: null, checks, errors };
+    }
     if (!receiptResult.checks.structure) {
       checks.linkage = false;
       return { ok: false, receipt: receiptResult, quorum: null, checks, errors };
