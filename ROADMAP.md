@@ -5,11 +5,58 @@ primitive; the goal of 0.2 was to make the **rules** of the track concrete and c
 added **evidence** (a second implementation path, signed chain checkpoints, an Omni export
 adapter), 0.4 added **lifecycle & anchoring conformance** (a checkpoint-v1 suite passed by both
 implementation paths, signed key-rotation statements, signed revocation lists, and CLI/anchoring
-integration), and 0.5 adds **evidence & anchoring artefacts** (Merkle roots with signed witness
+integration), 0.5 covered **evidence & anchoring artefacts** (Merkle roots with signed witness
 statements/quorums, m-of-n multi-signature approval quorums, RFC 3161 timestamp evidence, and a
-unified Evidence Pack verifier) — all separate artefacts with unit tests and additive fixtures,
-not conformance suites and not a proposal that the track is settled. Anything not listed under
-"Done" is not done; same-author work is not a third-party audit.
+unified Evidence Pack verifier), and **0.6** narrows the Evidence Pack's honesty gap with a signed
+agent-supply attestation (Ed25519), a signed guard audit anchor, strict guard events, an
+independent evidence witness quorum, optional timestamp evidence and an assurance block
+(Evidence Pack v2; `evidenceVersion: 1` remains supported unchanged). All of it is separate
+artefacts with unit tests and additive fixtures, not conformance suites, and not a proposal that
+the track is settled. Anything not listed under "Done" is not done; same-author work is not a
+third-party audit.
+
+## Done in 0.6.0 (2026-12-17)
+
+- **Evidence Pack v2** (`src/evidence-chain.ts`, `schema/evidence-pack-v2.schema.json`, SPEC
+  §31): `verifyEvidencePack` auto-detects `evidenceVersion: 1` (unchanged behaviour, seven checks
+  plus `evidenceVersion`/`assurance`) and `2` (13 checks + `assurance`). v2 requires the pinned
+  Ed25519 supply key (signature over `agent-supply-v1:attestation:<digest>`, digest body excludes
+  `attestationDigest` AND `signature`), the pinned guard/host P-256 key (signed guard audit
+  anchor binding root + chain length), strict guard events (ids `evt-NNNNNN`, known members; new
+  opt-in `strictIds`/`strictMembers` options default off so v1 is unchanged), a witness quorum
+  (≥ threshold distinct pinned witnesses over `evidenceId`/`supplyDigest`/`guardRoot`/
+  `receiptDigest`, every supplied statement must verify and agree, duplicates rejected) and
+  optional pinned-TSA timestamp evidence (no maxAge). Unknown options rejected; malformed input
+  never throws; 21 new closed error codes. **Limits:** still no gossip transport, public
+  transparency log, witness discovery, key distribution, X.509/TSA trust or audit; a colluding
+  witness quorum or compromised supply/guard/issuer keys can endorse a fabricated pack. A verified
+  pack proves consistency + attestations under the pinned keys, not honesty.
+- **Guard audit anchors** (`src/guard-anchor.ts`, SPEC §29): `anchorVersion: 1` ES256 statements
+  binding `auditRoot` + `chainLength` to a pinned guard/host key, with expected root/length/
+  signerKeyId expectations and freshness; strict members, never throws on malformed verify input.
+- **Evidence witnesses** (`src/evidence-witness.ts`, SPEC §30): `evidenceWitnessVersion: 1`
+  ES256 statements over an Evidence Pack head + quorum with distinctness by key material, keyId
+  and witness.id, fail-closed options, `witnessKeys` object or `Map`. Separate from chain-witness
+  statements.
+- **Schemas (10 → 13), real fixture and CLI:** three new schemas; `vectors/evidence-v2/` (23
+  files, TEST-ONLY keys) generated from real agent-supply 5.1.0 (`87e90ff`) signed attestation +
+  omni-guard 0.3.0 (`b831882`) audit chain, plus real receipt/approval, guard anchor, 3 witnesses
+  (threshold 2) and local-TSA timestamp; CLI `evidence verify` gains `--supply-key`,
+  `--guard-key`, `--witness-key keyId=FILE`, `--witness-threshold`, `--tsa-key`,
+  `--expected-supply-key-id`, `--expected-guard-key-id`. `vectors/evidence-v1/` untouched.
+- **Tests (+21, total 233):** guard-anchor 4, evidence-witness 5, in-memory v2 8 (incl. Ed25519
+  contract test vector B and tamper matrix), real-fixture 4 (tamper matrix + CLI end-to-end + v1
+  untouched); v1 evidence tests 25/25; schema/portability/CLI updated. Conformance
+  **80 receipt-v1 + 50 checkpoint-v1 = 130**, both implementation paths green, unchanged.
+- **Three-repo demo:** [`omni-evidence-demo`](https://github.com/jiangyilun666/omni-evidence-demo)
+  runs omni-guard + agent-supply + omni-receipt end to end; a separate demonstration repository,
+  not part of this package or a conformance suite.
+- **Still not done:** an **independent** implementation/verification of the Evidence Pack v2 /
+  guard anchor / evidence-witness artefacts (the independent Node/OpenSSL path covers
+  receipt-v1/checkpoint-v1 only; a Python verifier in the demo repo is a cross-check, not a
+  conformance suite); a gossip transport, public transparency log, witness discovery or key
+  distribution; a compact/aggregated threshold signature or DKG; X.509/TSA trust; an external
+  audit; receipt/approval wire changes; production deployments.
 
 ## Done in 0.5.0 (2026-12-17)
 

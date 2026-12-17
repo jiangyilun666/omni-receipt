@@ -16,7 +16,8 @@ reproducibility; they are not part of the runtime API.
 | `local-tsa.ts` | **TEST-ONLY local RFC 3161 TSA builder.** Signs a real DER TimeStampToken (CMS SignedData + TSTInfo) with a test P-256 key (ES256) or test RSA-2048 key (RS256), using the DER helpers in `src/der.ts` and WebCrypto. No certificate is issued or included, no policy is enforced, and it is **not** a timestamp authority. Used by `test/timestamp.test.ts` and the fixture generator; never exported from the library. |
 | `generate-proof-fixtures.ts` | Regenerate the additive Merkle / witness / approval-quorum fixtures in `vectors/proofs-v1/` (test-only witness and quorum approver keys; signatures randomized). |
 | `generate-timestamp-fixture.ts` | Regenerate the additive RFC 3161 fixtures in `vectors/timestamp-v1/` with the TEST-ONLY local TSA (test-only TSA keys, test-only issuer key from `vectors/receipt-v1/`). |
-| `generate-evidence-vector.ts` | Fixture-maintenance helper for `vectors/evidence-v1/` (unified Evidence Pack); see that directory's README for provenance and current fixture status. |
+| `generate-evidence-vector.ts` | Fixture-maintenance helper for `vectors/evidence-v1/` (unified Evidence Pack v1); see that directory's README for provenance and current fixture status. |
+| `generate-evidence-v2-vector.ts` | Fixture-maintenance helper for `vectors/evidence-v2/` (real Evidence Pack v2): runs the sibling checkouts `../agent-supply` (`keygen`, `build_supply_attestation`, `sign_supply_attestation`) and `../omni-guard` (`createGuard` approval flow), then real omni-receipt approval/receipt/anchor/witness/timestamp builders; writes the pack, manifest and TEST-ONLY fixture keys (missing keys generated, never overwritten; pack signatures/approval id randomized). Needs the sibling repositories. See `vectors/evidence-v2/README.md` for provenance and regeneration notes. |
 
 ## Two implementation paths, two committed suites
 
@@ -85,21 +86,27 @@ pinned).
   the README ("Using Omni task exports") and SPEC §17 before using its output: Omni did not sign
   receipts or approvals at action/approval time.
 
-## Scope of the 0.5.0 artefacts (Merkle/witness, approval quorums, timestamps, evidence pack)
+## Scope of the 0.5.0 and 0.6.0 artefacts (Merkle/witness, approval quorums, timestamps, evidence pack v1/v2, guard anchor, evidence witnesses)
 
 - **Reference-only, no cross-stack evidence.** `src/merkle.ts`, `src/witness.ts`,
-  `src/approval-quorum.ts`, `src/timestamp.ts` + `src/der.ts`, `src/evidence-chain.ts` and
-  `src/guard-audit.ts` have unit tests, structural schemas and additive fixtures
-  (`vectors/proofs-v1/`, `vectors/timestamp-v1/`, `vectors/evidence-v1/`), but they are **not**
-  in the receipt-v1 or checkpoint-v1 conformance suites and are **not** implemented by the
-  independent Node/OpenSSL path. They are same-author code with no external audit.
-- **No transport, log, TSA client or PKI validation.** Witness statements/quorums have no gossip
-  or public log; trust is the pinned keys (a colluding quorum can fork). Approval quorums are
+  `src/approval-quorum.ts`, `src/timestamp.ts` + `src/der.ts`, `src/evidence-chain.ts` (v1/v2),
+  `src/guard-audit.ts`, `src/guard-anchor.ts` and `src/evidence-witness.ts` have unit tests,
+  structural schemas and additive fixtures (`vectors/proofs-v1/`, `vectors/timestamp-v1/`,
+  `vectors/evidence-v1/`, `vectors/evidence-v2/`), but they are **not** in the receipt-v1 or
+  checkpoint-v1 conformance suites and are **not** implemented by the independent Node/OpenSSL
+  path. They are same-author code with no external audit; the demo/independent verifier in the
+  separate `omni-evidence-demo` repository is a cross-check, not a conformance suite.
+- **No transport, log, TSA client or PKI validation.** Witness statements/quorums and evidence
+  witnesses/anchors have no gossip, public log, witness discovery or key distribution; trust is
+  the pinned keys (a colluding quorum can fork or endorse a fabricated pack). Approval quorums are
   m-of-n **multi-signature** certificates, not compact/aggregated threshold signatures. Timestamp
   evidence is verified against a pinned TSA key only — no X.509 chain, CRL, name or policy
-  validation, no public TSA contacted, and `genTime` is TSA-asserted. The Evidence Pack verifier
-  proves consistency under pinned keys of an unsigned supply attestation, an unauthenticated
-  guard chain and a signed receipt, not honesty.
+  validation, no public TSA contacted, and `genTime` is TSA-asserted. The Evidence Pack v1
+  verifier proves consistency under pinned keys of an unsigned supply attestation, an
+  unauthenticated guard chain and a signed receipt; Evidence Pack v2 additionally verifies a
+  signed Ed25519 supply attestation, a signed guard audit anchor, strict guard events and an
+  evidence witness quorum under pinned keys — still not honesty (a compromised supply/guard key
+  or colluding witness quorum can endorse a fabricated pack).
 - **The test-only local TSA (`tools/local-tsa.ts`)** exists only to produce real DER/CMS
   structures for tests and the committed fixture. It is not a timestamp authority, issues no
   certificate, enforces no policy, and must never be used to make trust decisions. No OpenSSL
@@ -108,5 +115,9 @@ pinned).
 - **Fixtures are not conformance suites.** The additive fixture sets have no pass/fail case
   manifest and no runner; `test/anchor-vectors.test.ts` and `test/evidence-chain.test.ts` check
   them with the reference library and schemas only. Every key in
-  `vectors/proofs-v1/keys`, `vectors/timestamp-v1/tsa-keys` and `vectors/evidence-v1/keys` is
-  **TEST-ONLY** and labelled as such.
+  `vectors/proofs-v1/keys`, `vectors/timestamp-v1/tsa-keys`, `vectors/evidence-v1/keys` and
+  `vectors/evidence-v2/keys` is **TEST-ONLY** and labelled as such (the agent-supply Ed25519
+  `test-supply-signing.*` files are fixed test seeds; `test-supply-signing.public.jwk.json` is the
+  JWK wrapper for the CLI `--supply-key`). `generate-evidence-v2-vector.ts` requires the sibling
+  checkouts `../agent-supply` and `../omni-guard` and records their `git` commit + dirty flags in
+  `vectors/evidence-v2/manifest.json`; it is a fixture-maintenance helper, not part of the API.

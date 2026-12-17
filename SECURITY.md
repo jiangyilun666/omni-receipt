@@ -91,12 +91,49 @@
   (`timestamp-invalid-options`) before any check, so a typo'd `maxAge`/`expectedHash` option
   cannot silently disable freshness or the imprint check; a malformed `evidence.receiptDigest`
   skips the imprint comparison instead of reporting a spurious mismatch.
-- **Evidence Pack (0.5+):** `verifyEvidencePack` checks consistency under pinned keys of an
+- **Evidence Pack v1 (0.5+):** `verifyEvidencePack` checks consistency under pinned keys of an
   **unsigned** agent-supply attestation, an **unauthenticated** omni-guard audit chain and an
   issuer-signed receipt. It proves consistency, not honesty: a host controlling the guard and the
   issuer key can fabricate a consistent, fictional pack, the supply audit may be dishonest or
   wrong, and `auditAnchor` only shows the issuer committed to that guard root at signing time.
-  No independent witness of the guard root is included or required.
+  No independent witness of the guard root is included or required. v1 behaviour is unchanged in
+  0.6 (the v1 result gains `evidenceVersion: 1` and an `assurance` block with all new flags
+  false); v2 options are rejected on v1 packs.
+- **Evidence Pack v2 (0.6+):** `verifyEvidencePack` auto-detects `evidenceVersion: 2` and requires,
+  beyond the v1 consistency checks: (a) an **Ed25519 signature** on the supply attestation
+  (`supply.signature` over `'agent-supply-v1:attestation:' + attestationDigest`, verified with the
+  pinned `supplyPublicKeyJwk`; the digest body excludes `attestationDigest` AND `signature`); (b) a
+  signed **guard audit anchor** (`anchorVersion: 1`, ES256 over `omni-receipt-v1:guard-anchor:` +
+  digest, pinned `guardPublicKeyJwk`, binding `guard.root` and `audit.length`, not future-dated);
+  (c) **strict guard events** (every event must have only known members and `id === 'evt-' +
+  seq` zero-padded to 6; the chain is verified with `strictIds` + `strictMembers`); (d) a
+  **witness quorum** of ≥ `witnessThreshold` distinct pinned witness keys over the exact pack
+  `evidenceId`/`supply.attestationDigest`/`guard.root`/`receiptDigest(receipt)` (every supplied
+  statement must verify with a pinned key and agree; duplicates are rejected, not counted;
+  statements may not be future-dated); and (e) if `timestamp` is present, a timestamp token
+  verified with the pinned `tsaPublicKeyJwk` (no maxAge). Unknown options and unknown pack/guard/
+  anchor/witness members fail closed; the result reports 13 checks and an `assurance` block.
+  **What v2 does not fix:** it is still not proof of honesty. A host controlling the supply
+  signing key can sign a fabricated attestation; a host controlling the guard and the anchor key
+  can sign a fabricated chain root; a **colluding quorum** of the pinned witness keys, or
+  compromised supply/guard/issuer keys, can endorse a fabricated pack. There is still no gossip
+  transport, public transparency log, witness discovery, key distribution, revocation refresh or
+  X.509/TSA trust; the pinned witness/supply/guard keys and their independence are the entire
+  trust base, and the host chooses what to present. The fixture timestamp is from the test-only
+  local TSA. See SPEC §31.6 and `vectors/evidence-v2/README.md`.
+- **Guard audit anchors (0.6+):** a verified `anchorVersion: 1` anchor proves only that the holder
+  of the pinned guard/host key signed `{ auditRoot, chainLength, issuedAt, signer }`. It does not
+  prove the audit content is honest or that the events happened; `signer.keyId` is a label
+  (expected via `expectedSignerKeyId` only). Freshness (`issuedAt <= now`, optional `maxAgeMs`) is
+  the verifier's policy; unknown members and unknown option names are rejected.
+- **Evidence witnesses (0.6+):** a verified `evidenceWitnessVersion: 1` statement proves only that
+  the holder of the pinned witness key signed an Evidence Pack head
+  (`evidenceId`/`supplyDigest`/`guardRoot`/`receiptDigest`) at `issuedAt`. `witness.keyId`/`id`/
+  `name` are labels; distinctness is enforced by pinned key material, keyId and `witness.id`, but
+  a quorum proves only that those keys signed — **not** that the witnesses are independent,
+  honest, uncompromised or that they verified anything. There is no gossip transport, public log,
+  witness discovery or key distribution; statements are separate from chain-witness statements
+  (different kind, members and prefix).
 - **Key rotation statements (0.4+):** a rotation statement is signed by the OLD key and endorses a
   NEW key. It proves the old-key holder endorsed the new key **only if the old key was
   uncompromised**; a stolen old key can sign a rotation to an attacker's key. It is **not**
@@ -126,7 +163,7 @@
   CLI `verify*` commands and the library use the reference WebCrypto implementation; the
   independent path is selected only by `conformance --implementation openssl` (it does not
   implement rotation, revocation, Merkle/witness, approval-quorum, timestamp or Evidence Pack
-  verification; those are reference-only in 0.5.0, with unit tests and additive fixtures).
+  verification; those are reference-only in 0.5.0/0.6.0, with unit tests and additive fixtures).
 - **Omni task-export bridge (0.3+):** `from-omni-task` / `src/omni-task.ts` is a non-normative
   adapter. **Omni did not sign the resulting receipts or approvals at action/approval time.** The
   bridge operator's issuer key signs the mapping of the exported record and the supplied approver
@@ -148,13 +185,16 @@
   Clocks are self-asserted. Apply them after `verifyReceipt` and treat store failures as
   fail-closed where your policy requires it.
 - **Test-only keys and vectors:** the fixed keys under `vectors/receipt-v1/keys/`,
-  `vectors/checkpoint-v1/keys/`, `vectors/proofs-v1/keys/`, `vectors/timestamp-v1/tsa-keys/` and
-  `vectors/evidence-v1/keys/` are public test keys whose private halves are committed on purpose.
-  **Never use them in production and never accept or trust value signed or stamped by them**
-  (including tokens from the test-only local TSA). Passing the conformance vectors or the
-  additive fixtures is a self-check, not a security certification or audit. The 0.5.0 fixtures in
-  `vectors/proofs-v1/`, `vectors/timestamp-v1/` and `vectors/evidence-v1/` are **not** conformance
-  suites and are not cross-checked by the independent Node/OpenSSL path.
+  `vectors/checkpoint-v1/keys/`, `vectors/proofs-v1/keys/`, `vectors/timestamp-v1/tsa-keys/`,
+  `vectors/evidence-v1/keys/` and `vectors/evidence-v2/keys/` (P-256 issuer/approver/guard-anchor/
+  witnesses/TSA, plus the agent-supply Ed25519 `test-supply-signing.*` key files) are public test
+  keys whose private halves are committed on purpose. **Never use them in production and never
+  accept or trust value signed or stamped by them** (including tokens from the test-only local
+  TSA and signatures by the test-only supply/guard/witness keys). Passing the conformance vectors
+  or the additive fixtures is a self-check, not a security certification or audit. The fixtures
+  in `vectors/proofs-v1/`, `vectors/timestamp-v1/`, `vectors/evidence-v1/` and
+  `vectors/evidence-v2/` are **not** conformance suites and are not cross-checked by the
+  independent Node/OpenSSL path.
 - **CLI:** `keygen` writes private JWK files to local disk (mode 0600 where supported) and prints
   only paths. The CLI's signing commands are the bulk-import `from-omni-task` adapter (0.3+),
   `checkpoint create`, `rotation create` and `revocation create` (0.4+), plus `witness sign` and
@@ -167,6 +207,6 @@
   `check-revocation` exits 1 when the subject is revoked or a supplied list fails
   verification/freshness; lists that fail are never used for matching. `timestamp request` /
   `evidence` / `verify` and `evidence verify` never sign and never use the network.
-- **Preview (`0.5.x`):** this is an early, unaudited proposed primitive. Do not rely on it as the
+- **Preview (`0.6.x`):** this is an early, unaudited proposed primitive. Do not rely on it as the
   only control for destructive, regulated or high-value actions without independent review.
   See `SPEC.md`, `GOVERNANCE.md` and the limits section of `README.md`.

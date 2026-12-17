@@ -95,6 +95,14 @@ test('committed evidence-v2 fixture verifies: real signed supply, guard anchor, 
   });
   assert.equal(minimal.ok, true, JSON.stringify(minimal.errors));
 
+  // The fixture README's regeneration record and the manifest's expected block must not drift from the committed pack.
+  const readmeText = readFileSync(join(V2, 'README.md'), 'utf8');
+  for (const value of [
+    MANIFEST.expected.evidenceId, MANIFEST.expected.supplyDigest, MANIFEST.expected.guardRoot,
+    MANIFEST.expected.receiptDigest, MANIFEST.expected.approvalId, MANIFEST.expected.supplyKeyId,
+  ]) {
+    assert.ok(readmeText.includes(value), `vectors/evidence-v2/README.md must record ${value}`);
+  }
   // Manifest expectations match the recomputed values.
   assert.equal(PACK.supply.attestationDigest, MANIFEST.expected.supplyDigest);
   assert.equal(PACK.guard.root, MANIFEST.expected.guardRoot);

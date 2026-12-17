@@ -1,7 +1,7 @@
-# omni-receipt — specification (v0.5, format version 1)
+# omni-receipt — specification (v0.6, format version 1)
 
-Status: **proposed open format, package version 0.5, format version 1**. This document is
-normative for `omni-receipt` 0.5.x; the test suite and the committed conformance vectors check the
+Status: **proposed open format, package version 0.6, format version 1**. This document is
+normative for `omni-receipt` 0.6.x; the test suite and the committed conformance vectors check the
 behaviour described here. It is not an IETF/ISO/W3C standard, has not been through independent
 security review, and no adoption is claimed. The key words MUST, MUST NOT, SHOULD and MAY are used
 in the usual requirements sense.
@@ -20,7 +20,13 @@ additions are separate artefacts and tooling: Merkle roots with signed witness s
 (§23), m-of-n **multi-signature** approval quorums (§24), RFC 3161 timestamp anchoring (§25), a
 unified Evidence Pack verifier (§26), and their CLI integration (§27). None of them is a compact
 or aggregated threshold signature, a transparency log, a public timestamp authority or a
-certificate authority. See §15 (0.2), §18 (0.3), §22 (0.4) and §28 (0.5) for the change lists.
+certificate authority. The 0.6 additions close the Evidence Pack's own holes with independent
+attestation: signed guard audit anchors (§29), evidence witness statements and quorums (§30), and
+**Evidence Pack v2** (§31) which requires a signed agent-supply attestation (Ed25519), a guard
+anchor, strict guard events, an independent witness quorum and optional timestamp evidence, and
+reports an assurance block; evidenceVersion 1 remains supported and its behaviour is unchanged.
+Evidence Pack v2 still proves consistency under pinned keys, not honesty. See §15 (0.2), §18
+(0.3), §22 (0.4), §28 (0.5) and §32 (0.6) for the change lists.
 
 ## 1. Scope and status
 
@@ -66,6 +72,15 @@ This specification defines:
     a consistency verifier. Consistency under pinned keys, not proof of honesty.
 18. **0.5 CLI integration** (§27): `witness`, `approval-quorum`, `timestamp` and `evidence`
     commands.
+19. **Signed guard audit anchors** (§29): a separate `anchorVersion: 1` ES256 artefact in which a
+    pinned guard/host key endorses a guard audit root and chain length. Optional; does not make
+    the audit content honest.
+20. **Evidence witnesses** (§30): a separate `evidenceWitnessVersion: 1` ES256 statement (and
+    quorum) in which independent pinned witness keys attest to an Evidence Pack's
+    evidenceId/supplyDigest/guardRoot/receiptDigest. No gossip transport or public log.
+21. **Evidence Pack v2** (§31): `evidenceVersion: 2` packs verified by `verifyEvidencePack`
+    (auto-detected with v1), requiring the signed supply attestation, the guard anchor, strict
+    guard events, the witness quorum and optional timestamp evidence, with an assurance block.
 
 Version 1 fixes the algorithms to SHA-256 and ECDSA P-256 with SHA-256 (JWA `ES256`). There is
 no algorithm negotiation or agility in v1; a verifier that sees another `alg`, another body
@@ -78,7 +93,11 @@ status and rotation exist only as the separate signed artefacts of §19/§20 —
 protocol, registry or automated lifecycle. The 0.5 Merkle/witness/timestamp/evidence artefacts do
 not add a gossip transport, public log, TSA client, X.509 validation or certification authority;
 timestamp evidence only checks a token against a pinned TSA key, and witness quorums only count
-signatures by pinned keys.
+signatures by pinned keys. The 0.6 guard audit anchor, evidence witness and Evidence Pack v2
+artefacts likewise add no gossip transport, public transparency log, witness discovery, key
+distribution, TSA client or X.509 validation: a verified v2 pack establishes the supply signature,
+the guard root endorsement and the witness quorum only under keys the verifier pins, and a
+colluding witness quorum or compromised supply/guard/issuer key can endorse a fabricated pack.
 
 ## 2. Conventions
 
@@ -2015,6 +2034,12 @@ The result does not verify the receipt itself. `receiptDigest` (the recomputed v
 
 ## 26. Unified Evidence Pack (evidenceVersion 1)
 
+> 0.6 adds **evidenceVersion 2** (§31) and makes `verifyEvidencePack` auto-detect v1/v2. The v1
+> path and its seven checks described in this section are **unchanged**; a v1 result additionally
+> carries `evidenceVersion: 1` and an `assurance` block (all independent-assurance flags false),
+> and v1 packs reject the v2-only options as unknown options. v2 is the normative section for
+> signed supply attestations, guard anchors, strict guard events and witness quorums.
+
 A separate container tying together three artefacts produced by three sibling repositories:
 
 ```
@@ -2120,10 +2145,15 @@ the issuer key can produce a consistent, entirely fictional pack.
   token file (`--token-format der|base64`) in `timestampVersion: 1` evidence without verifying
   it. **`timestamp verify`** pins the TSA key (`--tsa-key`) and applies §25.4. Exit 0
   verified/created, 1 failed, 2 usage/I/O/key-file error.
-- **`evidence verify`** wraps `verifyEvidencePack` with `--issuer-key` (required),
-  `--approver-key`, `--now`, `--require-approval`, `--expected-params`, `--require-supply-verdict
-  pass|any`, `--expected-issuer-key-id`, `--expected-approver-key-id`; exit 0 verified, 1 failed,
-  2 usage/I/O/key-file error.
+- **`evidence verify`** wraps `verifyEvidencePack` (v1/v2 auto-detected) with `--issuer-key`
+  (required), `--approver-key`, `--now`, `--require-approval`, `--expected-params`,
+  `--require-supply-verdict pass|any`, `--expected-issuer-key-id`, `--expected-approver-key-id`,
+  and for v2: `--supply-key` (Ed25519 JWK file), `--guard-key`, `--witness-key keyId=FILE`
+  (repeatable; `keyId` must equal the statement's `witness.keyId`), `--witness-threshold N`,
+  `--tsa-key` (iff the pack carries a timestamp), `--expected-supply-key-id`,
+  `--expected-guard-key-id`. Exit 0 verified, 1 failed, 2 usage/I/O/key-file error. A duplicate
+  `--witness-key` keyId or a value without `keyId=FILE` is a usage error. v1 packs reject the
+  v2-only flags as unknown options (exit 1, `invalid-options`). See §31.5.
 - Public-key positions reject private key files and files containing `d`; signing commands never
   print private key material. No 0.5 command uses the network.
 
@@ -2188,3 +2218,384 @@ the issuer key can produce a consistent, entirely fictional pack.
   certificate-chain/CRL/TSA-name validation or a TSA client; a public/qualified timestamp; an
   independent implementation of the 0.5 artefacts or conformance vectors for them; an external
   audit or third-party implementation; receipt/approval wire changes; or real pilots.
+
+## 29. Guard audit anchors (anchorVersion 1)
+
+A separate, optional artefact in which a pinned guard/host key endorses an omni-guard audit chain
+head. It is **not** embedded in the receipt and does not change the guard audit format or hashing;
+Evidence Pack v2 requires it (§31).
+
+```
+{
+  anchorVersion: 1,
+  auditRoot,     // 64 lowercase hex; the guard root being endorsed
+  chainLength,   // integer >= 0; number of audit events covered
+  issuedAt,      // canonical UTC timestamp (Date#toISOString output)
+  signer: { keyId: string, id?: string, name?: string },   // no unknown members
+  signature: { alg: 'ES256', value: base64url-unpadded }   // no unknown members
+}
+```
+
+- **Signing message.** `guardAnchorDigest(anchor)` = `sha256Hex(canonicalJson(anchor without
+  signature))`; `guardAnchorSigningMessage(digest)` = `'omni-receipt-v1:guard-anchor:' + digest`.
+  `signature.value` is the 64-byte IEEE-P1363 ES256 signature (unpadded base64url) over the UTF-8
+  signing message. `createGuardAuditAnchor({ auditRoot, chainLength, signerKeyId,
+  signer?, privateKeyJwk, issuedAt?, now? })` validates the inputs, defaults `issuedAt` to the
+  current clock as a canonical timestamp and rejects unknown `signer` members/fields; it signs with
+  the given ES256 private JWK. Create throws on bad input (a caller error).
+- **Members are strict.** `validateGuardAuditAnchor` rejects unknown members on the anchor,
+  `signer` and `signature`, non-canonical timestamps, non-64-hex `auditRoot`, negative/non-integer
+  `chainLength`, empty `signer.keyId`, non-ES256/oversized signatures. `verifyGuardAuditAnchor`
+  returns `{ ok, trusted, digest?, checks: { structure, signature, keyId, root, chainLength,
+  freshness }, errors }`, never throws for malformed input, and fails closed.
+- **Options** (`guardPublicKeyJwk` required, P-256 public JWK — a private `d` is rejected as
+  `guard-anchor-key-invalid`): `expectedRoot?` (64-hex), `expectedChainLength?` (integer >= 0),
+  `expectedSignerKeyId?` (non-empty string), `now?`, `maxAgeMs?` (integer >= 0). Unknown option
+  names are rejected as `guard-anchor-invalid-options` and are checked before the anchor; a missing
+  key is `guard-anchor-key-missing`. `trusted` is true only when the pinned key verified the
+  signature; `ok` additionally requires structure and every supplied expectation/freshness.
+  Freshness: `issuedAt` in the future relative to `now` is `guard-anchor-issued-in-future`;
+  `now - issuedAt > maxAgeMs` is `guard-anchor-stale` (exactly `maxAgeMs` is accepted).
+- **Error codes (closed):** `guard-anchor-invalid`, `guard-anchor-unsupported-version`,
+  `guard-anchor-malformed`, `guard-anchor-invalid-signature`, `guard-anchor-invalid-options`,
+  `guard-anchor-key-missing`, `guard-anchor-key-invalid`, `guard-anchor-key-id-mismatch`,
+  `guard-anchor-signature-invalid`, `guard-anchor-root-mismatch`,
+  `guard-anchor-chain-length-mismatch`, `guard-anchor-issued-in-future`, `guard-anchor-stale`,
+  `guard-anchor-internal-error`.
+- **Trust.** Trust comes from the pinned key, never from `signer.keyId` (`expectedSignerKeyId` is a
+  label check). An anchor does **not** make the audit content honest: a host controlling the guard
+  and this key can sign a fabricated chain root; the anchor proves the key endorsed `auditRoot` and
+  `chainLength` at `issuedAt`, no more. Schema: `schema/guard-audit-anchor.schema.json`.
+
+## 30. Evidence witnesses (evidenceWitnessVersion 1)
+
+A separate, optional artefact in which an independent witness key attests to an Evidence Pack's
+identity **head**. It is distinct from the chain witness statements of §23 (different `kind`,
+members and signing prefix) and shares no key purpose. Evidence Pack v2 requires a quorum (§31).
+
+```
+{
+  evidenceWitnessVersion: 1,
+  kind: 'evidence-pack',
+  evidenceId, supplyDigest, guardRoot, receiptDigest,   // all 64 lowercase hex
+  issuedAt,                                              // canonical UTC timestamp
+  witness: { keyId: string, id?: string, name?: string }, // no unknown members
+  signature: { alg: 'ES256', value: base64url-unpadded }  // no unknown members
+}
+```
+
+- **Signing message.** `evidenceWitnessDigest(statement)` = `sha256Hex(canonicalJson(statement
+  without signature))`; `evidenceWitnessSigningMessage(digest)` =
+  `'omni-receipt-v1:evidence-witness:' + digest`. ES256 over the UTF-8 signing message, 64-byte
+  IEEE-P1363. `createEvidenceWitnessStatement({ evidenceId, supplyDigest, guardRoot, receiptDigest,
+  witnessKeyId, witness?, privateKeyJwk, issuedAt?, now? })` validates inputs (all four values
+  64-hex), rejects unknown `witness` members and signs; it throws on bad input. `receiptDigest` is
+  `receiptDigest(receipt)` = `sha256Hex(canonicalJson(receipt.body))` as in §9.
+- **Single-statement verification.** `verifyEvidenceWitnessStatement(statement, { witnessPublicKeyJwk,
+  expectedKeyId?, expectedEvidenceId?, expectedSupplyDigest?, expectedGuardRoot?,
+  expectedReceiptDigest?, now?, maxAgeMs? })` returns `{ ok, trusted, digest?, checks: {
+  structure, signature, keyId, evidenceId, supplyDigest, guardRoot, receiptDigest, freshness },
+  errors }`, rejects unknown option names (`evidence-witness-invalid-options`), requires a pinned
+  P-256 public key (`evidence-witness-key-missing` / `evidence-witness-key-invalid`), strict
+  members, and never throws for malformed input. Freshness as in §29 (`…-issued-in-future`,
+  `…-stale`). Mismatches: `evidence-witness-key-id-mismatch`,
+  `evidence-witness-evidence-id-mismatch`, `evidence-witness-supply-digest-mismatch`,
+  `evidence-witness-guard-root-mismatch`, `evidence-witness-receipt-digest-mismatch`;
+  malformed/unsupported/missing = `evidence-witness-malformed` / `-unsupported-version` /
+  `-invalid-signature` / `-invalid`.
+- **Quorum.** `verifyEvidenceWitnessQuorum(statements, { witnessKeys, threshold,
+  expectedEvidenceId, expectedSupplyDigest, expectedGuardRoot, expectedReceiptDigest, now?,
+  maxAgeMs? })` → `{ ok, trusted, threshold, checks: { structure, signatures, distinct, head },
+  quorum: { threshold, distinct, keyIds }, errors }`. Rules:
+  - `witnessKeys` is a plain object or `Map` from `witness.keyId` to a pinned P-256 public JWK
+    (private `d` rejected); each statement's `witness.keyId` must exist in it
+    (`evidence-witness-key-missing`); an invalid entry is `evidence-witness-key-invalid`.
+  - All four expected head values are required (64-hex); a missing/malformed option is
+    `evidence-witness-quorum-invalid-options`, as are `threshold` not an integer >= 1, a
+    non-object/Map `witnessKeys`, invalid `now`/`maxAgeMs` and **any unknown option name**
+    (e.g. `expectedHead`, `witnessKeyIds`).
+  - A statement counts only if it is structurally valid, verifies with its pinned key, passes
+    freshness, and carries exactly the four expected values; **every supplied statement must
+    verify and agree** — one bad/mismatched statement fails the quorum (`structure`/`signatures`/
+    `head` false) even if enough others suffice.
+  - **Distinctness** is by pinned key material fingerprint (`keyIdFromPublicKeyJwk`, also inside
+    the statement signature), `witness.keyId` and `witness.id` (when present): the same key under
+    two `keyId`s, the same statement twice, or two keys sharing a `witness.id` are one witness and
+    produce `evidence-witness-quorum-duplicate-signer` (duplicates are rejected, **not** counted).
+  - `quorum.distinct` counts accepted distinct witnesses; `threshold` distinct are required
+    (`evidence-witness-quorum-threshold-not-met`). Statements are never deduplicated silently.
+  - Empty/non-array `statements` fails closed (`evidence-witness-malformed`). Closed code set:
+    `evidence-witness-invalid`, `-unsupported-version`, `-malformed`, `-invalid-signature`,
+    `-invalid-options`, `-quorum-invalid-options`, `-key-missing`, `-key-invalid`,
+    `-key-id-mismatch`, `-signature-invalid`, `-evidence-id-mismatch`, `-supply-digest-mismatch`,
+    `-guard-root-mismatch`, `-receipt-digest-mismatch`, `-issued-in-future`, `-stale`,
+    `-quorum-duplicate-signer`, `-quorum-threshold-not-met`, `-internal-error`.
+- **Trust.** Trust comes from the pinned witness keys, never from `witness.keyId`/`id`/`name`.
+  There is **no gossip transport, public log, witness discovery or key distribution**; a
+  statement is only evidence that the key signed those four values. A quorum of colluding pinned
+  keys can endorse a fabricated pack. Schema: `schema/evidence-witness.schema.json`.
+
+## 31. Evidence Pack v2 (evidenceVersion 2)
+
+`verifyEvidencePack(pack, options)` auto-detects the pack version **before** options are validated:
+non-object → `invalid-pack`; missing `evidenceVersion` → `invalid-pack`; a version other than 1 or
+2 → `unsupported-version`; `1` → the frozen §26 path; `2` → this section. `EVIDENCE_VERSION = 2`,
+`EVIDENCE_VERSIONS = [1, 2]`. The v1 path is unchanged (§26 note). `evidenceVersion` is reported
+when the pack declared a supported version and is omitted otherwise.
+
+### 31.1 Envelope
+
+```
+{
+  evidenceVersion: 2,
+  evidenceId,                       // 64-hex
+  supply,                           // signed agent-supply SupplyAttestation
+  guard: { audit: [GuardAuditEventV2...], root, anchor },   // anchor required
+  receipt,                          // format-v1 receipt
+  witnesses: [ EvidenceWitnessStatement... ],               // non-empty
+  timestamp?                        // optional timestampVersion 1 evidence
+}
+```
+
+- **Top-level**: exactly `evidenceVersion, evidenceId, supply, guard, receipt, witnesses` plus
+  optional `timestamp`; unknown members are rejected (`invalid-pack`); `evidenceVersion`,
+  `evidenceId`, `supply`, `guard`, `receipt`, `witnesses` are required (`invalid-pack` when
+  missing). `supply`, `guard`, `receipt` must be objects, `witnesses` an array, `timestamp` an
+  object when present, `evidenceId` 64-hex; violations set `checks.structure = false` and yield
+  `invalid-pack` (a non-hex `evidenceId` also yields `evidence-id-invalid` from the identity
+  check). `witnesses` being empty is **not** a structure failure; it fails the quorum check
+  (`evidence-witness-quorum-failed`).
+- **supply**: the §26 supply member set **plus** a required `signature
+  { alg: 'Ed25519', keyId, value }` (no unknown members; `value` = 64-byte unpadded base64url).
+  `attestationDigest = sha256Hex(canonicalJson(supply without attestationDigest AND signature))`
+  (adding the signature does not change the digest, `supplyDigest` or `evidenceId`).
+  `supply.signature` is verified over the UTF-8 bytes `'agent-supply-v1:attestation:' +
+  attestationDigest` with the pinned Ed25519 key. The signature binds the **claimed** digest; the
+  digest check binds the body, so a body edit without re-signing yields `supply-digest-mismatch`
+  while `supplySignature` may stay true. Missing signature → `supply-signature-missing`; malformed
+  shape/alg/keyId/value or failed crypto → `supply-signature-invalid`;
+  `signature.keyId !== expectedSupplyKeyId` (when supplied) → `supply-key-id-mismatch`; an
+  unusable pinned key or a runtime without WebCrypto Ed25519 → `supply-key-invalid`; absent
+  `supplyPublicKeyJwk` → `supply-key-missing`. Shape checks reject `{kty:'OKP', crv:'Ed25519', x}`
+  with a private `d`.
+- **guard**: exactly `{ audit, root, anchor }`; unknown guard members → `guard-invalid`; missing
+  `anchor` → `guard-anchor-missing`. `guard.audit` must be an array of events with only known
+  members (the 0.3.0 event member set) and every event's `id` must equal `'evt-' +
+  String(seq).padStart(6, '0')`; the chain is verified with `verifyGuardAuditChain(audit, {
+  strictIds: true, strictMembers: true })` (§32.1). `guard.anchor` is verified with
+  `verifyGuardAuditAnchor(anchor, { guardPublicKeyJwk, expectedRoot: guard.root,
+  expectedChainLength: audit.length, expectedSignerKeyId: expectedGuardKeyId?, now })` (no
+  `maxAgeMs` at pack level).
+- **receipt**: format-v1 receipt, verified exactly as in §26, with the same options.
+- **witnesses**: every supplied statement must be a valid `evidenceWitnessVersion: 1` statement
+  (§30) verifying with `witnessKeys[witness.keyId]`, dated not in the future (`now`) and carrying
+  the exact pack values: `expectedEvidenceId = pack.evidenceId` (when 64-hex),
+  `expectedSupplyDigest = supply.attestationDigest`, `expectedGuardRoot = guard.root`,
+  `expectedReceiptDigest = receiptDigest(pack.receipt)`; at least `witnessThreshold` distinct
+  witnesses are required. If any of those expected values is unavailable the quorum cannot be
+  evaluated and fails (`evidence-witness-quorum-failed`). Every underlying quorum error is
+  reported as `evidence-witness-quorum-failed` with a message `[<evidence-witness-code>] …` and
+  path `witnesses…` / `witnesses[i]…`.
+- **timestamp**: optional `timestampVersion: 1` evidence (schema in §25). When absent the
+  timestamp check is true and `timestampPresent` false. When present, `verifyReceiptTimestamp(
+  receipt, pack.timestamp, { tsaPublicKeyJwk, now })` must pass (token structure, CMS signature
+  with the pinned ES256/RS256 TSA key, imprint `SHA-256(UTF-8(receiptDigest(receipt)))`, `genTime
+  <= now`; no `maxAgeMs`). Absent `tsaPublicKeyJwk` → `tsa-key-missing` (timestamp false);
+  invalid key option → `tsa-key-invalid`; any timestamp failure → `timestamp-invalid` with
+  message `[<timestamp-code>] …` and path `timestamp…`.
+
+### 31.2 Options (v2)
+
+Strict allowed set: `issuerPublicKeyJwk` (required), `approverPublicKeyJwk?`, `now?`,
+`requireApproval?`, `expectedParams?`, `expectedIssuerKeyId?`, `expectedApproverKeyId?`,
+`requireSupplyVerdict?: 'pass' | 'any'`, **`supplyPublicKeyJwk` (required)**,
+**`guardPublicKeyJwk` (required)**, **`witnessKeys` (required, object or Map)**,
+**`witnessThreshold` (required, integer >= 1)**, `tsaPublicKeyJwk?` (required iff `timestamp`
+is present), `expectedSupplyKeyId?`, `expectedGuardKeyId?`. Any other option name →
+`invalid-options` (checked before any pack check, with the option name as `path`). Option-phase
+failures return early with the v2 result shape (all checks false, `structure` false, empty
+witness summary): `supply-key-missing`, `supply-key-invalid`, `guard-key-missing`,
+`guard-key-invalid`, `witness-keys-missing`, `witness-key-invalid` (for any bad entry),
+`witness-threshold-invalid`, `tsa-key-invalid`, `issuer-key-missing`, `issuer-key-invalid`,
+`approver-key-invalid`, `invalid-options` (bad option value types, including non-object/Map
+`witnessKeys`). `witnessKeys` entries are `keyId → P-256 public JWK` (private `d` rejected).
+`now` is used for approval freshness in `verifyReceipt`, witness `issuedAt` freshness, anchor
+`issuedAt` freshness and timestamp `genTime`.
+
+### 31.3 Result and checks
+
+`{ ok, evidenceVersion: 2, checks, assurance, errors, evidenceId? }` where `checks` has exactly 13
+booleans: `structure, supply, supplySignature, evidenceId, guardAudit, guardRoot, guardAnchor,
+guardEvent, receipt, receiptAnchor, witnessQuorum, timestamp, timestampPresent`.
+`timestampPresent` is a presence flag, not a pass/fail check. `ok` = all 12 other booleans true
+**and** no errors. `evidenceId` is present only when the identity check passed (recomputed value).
+
+- `supply` — structure, digest recomputation and verdict rule (as §26; `signature` excluded from
+  the digest body). `supplySignature` is independent of the body digest: it covers the claimed
+  digest.
+- `evidenceId` — recomputed from receipt action + `supply.attestationDigest`, equals
+  `pack.evidenceId` (`evidence-id-invalid` / `evidence-id-mismatch`).
+- `guardAudit` — the **strict** chain check (seq, `evt-NNNNNN` id, prevHash, hash,
+  known-members), all as `verifyGuardAuditChain(audit, { strictIds: true, strictMembers: true })`.
+  Any failure → `guard-chain-invalid` with a message `guard audit chain is invalid:
+  [<code>] <message> (broken at seq N)`, where `<code>` is e.g. `hash-mismatch`, `prev-mismatch`,
+  `sequence-gap`, `id-mismatch`, `invalid-event`.
+- `guardRoot` — `guard.root` equals the stored last event hash (genesis for empty; as v1).
+- `guardAnchor` — `verifyGuardAuditAnchor` passes as above. Code mapping: `guard-anchor-signature-invalid`,
+  `guard-anchor-root-mismatch`, `guard-anchor-chain-length-mismatch`,
+  `guard-anchor-signer-key-id-mismatch` (from anchor `key-id-mismatch`),
+  `guard-anchor-issued-in-future`; every other anchor failure (malformed, unknown member,
+  unsupported version, invalid signature envelope, stale if a maxAge were used, internal) →
+  `guard-anchor-invalid` with message `[<guard-anchor-code>] …` and path `guard.anchor…`.
+- `guardEvent` — an `executed` + `success` event matches `pack.evidenceId` (the pack field, not
+  the recomputed id), the receipt action position, `service` and `fingerprint`, and the approval
+  link (as §26) **and** the strict chain check passed (`guardEvent` is false whenever
+  `guardAudit` is false). Missing match → `guard-event-missing`; wrong link →
+  `approval-link-mismatch`; chain failures surface as `guard-chain-invalid`.
+- `receipt`, `receiptAnchor` — as §26 (`receipt-invalid` with `[<receipt-code>]`, anchor mismatch
+  against `guard.root`).
+- `witnessQuorum` — the §30 quorum over the pack values; errors are
+  `evidence-witness-quorum-failed`.
+- `timestamp` — absent → true; present → `verifyReceiptTimestamp` result; errors are
+  `timestamp-invalid`.
+
+`assurance`: `{ selfConsistent, supplySigned, guardAnchored, witnessed, timestamped, witnesses? }`.
+For v2: `selfConsistent = structure && supply && evidenceId && guardAudit && guardRoot &&
+guardEvent && receipt && receiptAnchor` (the consistency/identity subset — it does **not**
+include the attestation checks); `supplySigned = checks.supplySignature`; `guardAnchored =
+checks.guardAnchor`; `witnessed = checks.witnessQuorum`; `timestamped = timestampPresent &&
+checks.timestamp`; `witnesses = { threshold, distinct, keyIds }` from the quorum evaluation
+(always present in v2 results; `{ threshold: 0, distinct: 0, keyIds: [] }` on option-phase or
+quorum-not-evaluated failures). A verified v2 pack therefore reports every field true and
+`witnesses.distinct >= witnesses.threshold`. For v1: `selfConsistent = ok`, the other four flags
+false and no `witnesses` member.
+
+### 31.4 Error codes
+
+Final closed set (21 new codes added to the 19 v1 codes; `EVIDENCE_ERROR_CODES`):
+`supply-key-missing`, `supply-key-invalid`, `supply-signature-missing`,
+`supply-signature-invalid`, `supply-key-id-mismatch`, `guard-key-missing`,
+`guard-key-invalid`, `guard-anchor-missing`, `guard-anchor-invalid`,
+`guard-anchor-signature-invalid`, `guard-anchor-root-mismatch`,
+`guard-anchor-chain-length-mismatch`, `guard-anchor-signer-key-id-mismatch`,
+`guard-anchor-issued-in-future`, `witness-keys-missing`, `witness-key-invalid`,
+`witness-threshold-invalid`, `evidence-witness-quorum-failed`, `tsa-key-missing`,
+`tsa-key-invalid`, `timestamp-invalid`. There is no `guard-event-invalid`: strict event failures
+surface as `guard-chain-invalid`. Unknown option names remain `invalid-options`; unsupported pack
+versions remain `unsupported-version`; unexpected exceptions are caught and reported as
+`internal-error` with `ok: false`.
+
+### 31.5 CLI and fixture
+
+CLI `evidence verify` flags are in §27. The `--witness-key keyId=FILE` value pins the public key
+in FILE under the map key `keyId` (which must equal the statement's `witness.keyId`); a duplicate
+keyId or a missing `=` is a usage error (exit 2). `--supply-key` takes a JWK or wrapper file (not
+an agent-supply `.pub` file — use the JWK wrapper from the fixture or convert `{kty:'OKP',
+crv:'Ed25519', x: public_key}`). `--json` prints the full v2 result (`evidenceVersion`, 13 `checks`,
+`assurance`, `witnesses`, `errors`, `evidenceId`).
+
+The committed real fixture is `vectors/evidence-v2/` (23 files; test-only keys): generated from
+agent-supply 5.1.0 (`87e90ff`, signed supply attestation), omni-guard 0.3.0 (`b831882`, real
+approval flow: `approval_requested` → `approval_approved` → `executed`/`success`), real
+omni-receipt receipt/approval, a guard anchor, three evidence witnesses (threshold 2 of 3) and a
+local-TSA timestamp token. `evidence-v1` is untouched and still verifies as `evidenceVersion: 1`.
+
+### 31.6 Threat model and honest limits
+
+Compared with v1, a verified v2 pack establishes, under the verifier's pinned keys: the supply
+digest recomputes **and** was signed by the pinned Ed25519 supply key; the guard audit chain is
+strictly well-formed (ids + known members, not just hash-consistent) and its root and length were
+endorsed by the pinned guard/host key; ≥ `witnessThreshold` distinct pinned witness keys signed
+the exact `evidenceId`/`supplyDigest`/`guardRoot`/`receiptDigest`; and (when present) the
+timestamp token verifies with the pinned TSA key and binds the receipt digest.
+
+It does **not** establish: that the supply audit result is correct or honest (the supply key can
+sign a false attestation); that the guard actually ran the call or recorded real parameters (a
+host controlling the guard, its anchor key and/or the supply key can fabricate a consistent
+signed chain); that the pinned witness keys are independent, uncompromised or controlled by
+different operators (a colluding quorum can endorse a fabricated pack); that the pinned
+keys/issuer are the "right" keys; or anything outside the pack. There is still no gossip
+transport, public transparency log, witness discovery, key distribution, revocation refresh, X.509
+trust or trusted timestamp authority (the fixture TSA is a local test-only tool). The verifier
+proves consistency and independent attestation under the pinned keys, not truth; the host chooses
+what to present. The three-repository end-to-end demo lives at
+`https://github.com/jiangyilun666/omni-evidence-demo` (not part of this package).
+
+## 32. Changes in 0.6 (format v1 compatibility)
+
+### 32.1 Guard audit chain hardening (v2-only)
+
+`src/guard-audit.ts` gains two **opt-in** options on `verifyGuardAuditChain(events, {
+expectedRoot?, strictIds?, strictMembers? })`. Defaults are off: with no options the function
+behaves exactly as in 0.5 (omni-guard-compatible hashing, `id` and unknown members ignored), which
+is what the v1 Evidence Pack path calls. `strictIds: true` checks, after the seq check, that
+`event.id` is a string equal to `'evt-' + String(expectedSeq).padStart(6, '0')`; a mismatch fails
+with reason/code `id-mismatch` and `brokenAtSeq = expectedSeq`. `strictMembers: true` rejects any
+event member outside `GUARD_AUDIT_EVENT_KEYS` (`id, seq, prevHash, hash, ts, type, actor, agent,
+action, service, resource, riskLevel, verdict, result, paramsMasked, reasonKeys, requestId,
+errorCode, approvalId, approver, fingerprint, note, evidenceId`) with reason/code `invalid-event`.
+Option validation rejects unknown option names and non-boolean values (`invalid-options`). The
+hash format is unchanged (omni-guard 0.3.0 hash-compatible: the hashed object still covers the
+known members and appends `evidenceId` only when present; `id`/`hash` are not hashed). New
+`GuardAuditFailureReason` values: `id-mismatch`, `invalid-event`; `GUARD_AUDIT_ERROR_CODES`
+gains `id-mismatch`, `invalid-event`. omni-guard 0.3.0 itself checks event ids but does not
+reject unknown event members; omni-receipt v2 does both (fail closed).
+
+### 32.2 New library modules and exports
+
+- `src/guard-anchor.ts` (§29): `createGuardAuditAnchor`, `verifyGuardAuditAnchor`,
+  `guardAnchorDigest`, `guardAnchorSigningMessage`, `validateGuardAuditAnchor`,
+  `GUARD_ANCHOR_VERSION`, `GUARD_ANCHOR_SIGNATURE_PREFIX`, types.
+- `src/evidence-witness.ts` (§30): `createEvidenceWitnessStatement`,
+  `verifyEvidenceWitnessStatement`, `verifyEvidenceWitnessQuorum`,
+  `validateEvidenceWitnessStatement`, `evidenceWitnessDigest`, `evidenceWitnessSigningMessage`,
+  `isEvidenceWitnessKeyMap`, `EVIDENCE_WITNESS_VERSION`, `EVIDENCE_WITNESS_KIND`,
+  `EVIDENCE_WITNESS_SIGNATURE_PREFIX`, types.
+- `src/evidence-chain.ts` (§31): `EVIDENCE_VERSIONS`, `EVIDENCE_VERSION = 2`,
+  `SUPPLY_ATTESTATION_SIGNATURE_ALG`, `SUPPLY_ATTESTATION_SIGNATURE_PREFIX`,
+  `Ed25519PublicKeyJwk`, `EvidencePackV2Checks`, `EvidenceAssurance`, `EvidenceVersion`, new
+  error codes; `verifyEvidencePack` now auto-detects v1/v2 and its result gains `evidenceVersion`
+  and `assurance` (v1 results keep the seven checks and gain `evidenceVersion: 1` + `assurance`).
+- `src/guard-audit.ts`: `GUARD_AUDIT_EVENT_KEYS`, strict options, `id-mismatch`/`invalid-event`.
+- `src/cli.ts` (§27): `evidence verify` v2 flags and help.
+- `src/index.ts` exports all of the above. Still WebCrypto only in library modules (no `node:*`,
+  no `Buffer`); Ed25519 uses `globalThis.crypto.subtle` and fails closed (`supply-key-invalid`)
+  when the runtime lacks it. Zero runtime dependencies.
+
+### 32.3 Schemas, fixtures, tests
+
+- **Schemas (10 → 13):** `schema/guard-audit-anchor.schema.json`,
+  `schema/evidence-witness.schema.json`, `schema/evidence-pack-v2.schema.json` (strict member
+  sets, references receipt/guard-audit-anchor/evidence-witness/timestamp-evidence schemas; guard
+  event requires `id` matching `^evt-[0-9]{6}$`; supply requires `signature`). Structural only;
+  the library remains the normative validator. `evidence-pack.schema.json` (v1) is unchanged.
+- **Fixtures:** `vectors/evidence-v2/` (23 files, test-only keys) generated by
+  `tools/generate-evidence-v2-vector.ts` from real sibling outputs (agent-supply 5.1.0 signed
+  attestation `87e90ff`; omni-guard 0.3.0 audit chain `b831882`); manifest records sibling
+  commits, `verifyAt.now = 2026-12-17T00:01:00.000Z`, expected values and verification key files.
+  `vectors/evidence-v1/` is untouched (11 files) and still verifies through the v1 path.
+- **Tests:** `test/guard-anchor.test.ts` (4), `test/evidence-witness.test.ts` (5),
+  `test/evidence-v2.test.ts` (8, in-memory packs incl. Ed25519 contract vector B, supply/anchor/
+  witness/strict-guard/timestamp tamper matrix, unknown options, malformed no-throw),
+  `test/evidence-v2-fixture.test.ts` (4: real fixture, tamper matrix, CLI end-to-end, v1
+  untouched); `test/evidence-chain.test.ts` v1 tests updated only for version-aware shape and the
+  changed `EVIDENCE_VERSION` constant (25/25); `test/schema.test.ts` (13 schemas + new spot tests),
+  `test/portability.test.ts` (new assets, 0.6.0). Total **233 tests** via `node --test`, all
+  passing; conformance stays **80 receipt-v1 + 50 checkpoint-v1 = 130 cases**, both the reference
+  and independent Node/OpenSSL paths green. The independent path still covers receipt-v1 and
+  checkpoint-v1 only.
+- **Version:** package 0.6.0. Receipt/approval wire format and all existing artefact version
+  numbers are unchanged; evidenceVersion 2, anchorVersion 1 and evidenceWitnessVersion 1 are new
+  separate artefacts/versions. Docs: README, CHANGELOG, ROADMAP, SECURITY, GOVERNANCE,
+  `tools/README.md`, fixture READMEs.
+
+- **Not added in 0.6:** a gossip transport, public transparency log, witness discovery/publication
+  service, key distribution or revocation refresh; a compact/aggregated threshold signature
+  (FROST/BLS/MuSig) or DKG; X.509 certificate-chain/CRL/TSA-name validation, a TSA client or a
+  public/qualified timestamp; a third-party or independent implementation/verification of the
+  Evidence Pack, guard anchor or evidence-witness artefacts (the independent Node/OpenSSL
+  verifier still covers receipt-v1/checkpoint-v1 only; an external demo/independent script is not
+  a conformance suite); an external audit; receipt/approval wire changes; or real-world deployment
+  claims. The supply/guard honesty gap is narrowed (signed supply + guard anchor + witness
+  quorum), not eliminated: a colluding witness quorum or compromised supply/guard/issuer keys can
+  still endorse a fabricated pack.

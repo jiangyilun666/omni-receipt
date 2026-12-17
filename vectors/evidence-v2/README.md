@@ -25,9 +25,10 @@ Regeneration record (the run that produced the committed files):
 
 - `evidenceId` = `74ec5a14ebd2b3f0edb64033f1953d4c5e98a9145680ab882223d27c676d5721`
 - supply digest = `f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b` (signature keyId `sha256:f8320f1a8bb03f04a945125d11da38b22703707ebe6799e9baf9d09d2bc56d69`)
-- guard root = `0a28b3e44ea4f8680400a8aa206bbf87ba4008cbc6c9c43e7ba8d0463f9f5f7d`, chain length 3
-- receipt id `rcpt-evidence-v2-approval-1`, receiptDigest `2ab8395e005c69987e552750e2e2a15c1fffd8c52d6933f08c383844c735f5a2`
-- approvalId = the guard-generated approval id (random; recorded in `manifest.json` → `expected.approvalId`)
+- guard root = `843789ae57a1e90d4e0e1dd78ffd0d1296d33cedff4fd3f55378b1c3180ff125`, chain length 3
+- receipt id `rcpt-evidence-v2-approval-1`, receiptDigest `3dbb77a780dfab2bca2371b3d1d54c7b8daf21423428b1f8a4daecfc74b50204`
+- approvalId = `apr-df81fdde-2228-4f16-bcf6-4f56bcc031e4` (guard-generated, random per run; `manifest.json` → `expected.approvalId`)
+- All values above are exactly `manifest.json` → `expected`; the committed pack is authoritative if a regeneration note ever drifts.
 - witness threshold 2 of 3 (`test-evidence-v2-witness-1/2/3`), timestamp genTime `2026-12-17T00:00:25.000Z`, serial 1
 
 The guard-generated `approvalId`, ECDSA signatures and the local-TSA/Ed25519 signatures are randomized
@@ -40,7 +41,8 @@ bytes. The committed fixture is a snapshot. Update the commit hashes and this re
 | Path | What it is |
 | --- | --- |
 | `evidence-pack.json` | The `evidenceVersion: 2` pack: `evidenceId`, `supply` (signed Ed25519 attestation), `guard` (`audit` 3 events, `root`, `anchor`), `receipt` (approval-bearing), `witnesses` (3 statements, threshold 2), `timestamp` (local-TSA `timestampVersion: 1` evidence) |
-| `manifest.json` | `fixtureVersion`, `evidenceVersion: 2`, `testOnly`, `siblingCommits`, `verifyAt` (`now`), `expected` values (evidenceId, supplyDigest, guardRoot, receiptDigest, keyIds, genTime, approvalId), `verificationInputs` (key file paths + inline `supplyPublicKeyJwk`), generation command |
+| `manifest.json` | `fixtureVersion`, `evidenceVersion: 2`, `testOnly`, `siblingCommits` (agent-supply + omni-guard commit and dirty flag), `verifyAt` (`now`), `expected` values (evidenceId, supplyDigest, guardRoot, receiptDigest, keyIds, genTime, approvalId), `verificationInputs` (key file paths + inline `supplyPublicKeyJwk`) |
+| `demo-params.json` | The action parameters hashed in the receipt (`{ "to": "bob@example.com", "subject": "hello evidence v2" }`), for `--expected-params` |
 | `demo-skill/` | The benign skill audited by agent-supply to produce the supply attestation (`manifest.json`, `skill.py`) |
 | `keys/test-evidence-v2-supply` — see `test-supply-signing.*` | **agent-supply** test-only Ed25519 key files: `test-supply-signing.key` (private seed), `test-supply-signing.pub` (public: `key_id`, `public_key` unpadded base64url), and `test-supply-signing.public.jwk.json` (a JWK wrapper `{kty:'OKP',crv:'Ed25519',x}` for the omni-receipt CLI `--supply-key`) |
 | `keys/test-evidence-v2-{issuer,approver,guard-anchor,witness-1,witness-2,witness-3}-key.*.json` | **Test-only** P-256 keys (public + private halves, labelled `testOnly: true`) for the receipt issuer, embedded approver, guard audit anchor signer and the three witnesses |

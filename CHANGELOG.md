@@ -3,6 +3,130 @@
 All notable changes to `omni-receipt` are recorded here. The format follows the spirit of
 Keep a Changelog; versions are semver. **Format version 1 is frozen** (see `GOVERNANCE.md`).
 
+## [0.6.0] — 2026-12-17
+
+Preview milestone: "closing the Evidence Pack holes". **Wire compatibility: format version 1 and
+all existing artefacts are unchanged from 0.5.0.** Receipts, approval attestations, chains,
+bundles, checkpoints, rotation statements, revocation lists, chain-witness statements, approval
+quorums, timestamp evidence and `evidenceVersion: 1` packs are unchanged; the committed
+receipt-v1 (80 cases) and checkpoint-v1 (50 cases) suites and their fixtures are untouched;
+`vectors/evidence-v1/` is untouched and still verifies through the unchanged v1 path. New,
+separate artefacts: **Evidence Pack v2** (`evidenceVersion: 2`, auto-detected by
+`verifyEvidencePack`), **guard audit anchors** (`anchorVersion: 1`) and **evidence witness
+statements** (`evidenceWitnessVersion: 1`), plus v2-only strict guard-event options, three
+schemas, a real fixture, CLI flags and docs. Still a proposed open primitive — not an adopted
+standard, not audited, no third-party implementation, no production deployment claimed; all new
+code is same-author work with reference-library unit tests and additive fixtures only (the
+independent Node/OpenSSL path still covers receipt-v1 and checkpoint-v1 only). A verified v2 pack
+is consistent under the pinned keys and the supply signature, guard anchor and witness quorum —
+it still does **not** prove the supply audit or guard were honest.
+
+### Added
+
+- **Guard audit anchors** (`src/guard-anchor.ts`, `schema/guard-audit-anchor.schema.json`,
+  SPEC §29): `anchorVersion: 1` statement `{ anchorVersion, auditRoot, chainLength, issuedAt,
+  signer { keyId, id?, name? }, signature { alg: 'ES256', value } }` over
+  `"omni-receipt-v1:guard-anchor:" + sha256Hex(canonicalJson(body without signature))`.
+  `createGuardAuditAnchor` / `verifyGuardAuditAnchor` / `validateGuardAuditAnchor` /
+  `guardAnchorDigest` / `guardAnchorSigningMessage`; pinned P-256 key, optional expected
+  root/chainLength/signerKeyId, freshness (`issuedAt <= now`, `maxAgeMs`), strict member sets,
+  unknown option names rejected, never throws for malformed input. A host controlling the guard
+  and this key can still sign a fabricated chain; this is a separate artefact, not in the receipt.
+- **Evidence witnesses** (`src/evidence-witness.ts`, `schema/evidence-witness.schema.json`,
+  SPEC §30): `evidenceWitnessVersion: 1` statement `{ evidenceWitnessVersion, kind:
+  'evidence-pack', evidenceId, supplyDigest, guardRoot, receiptDigest, issuedAt, witness { keyId,
+  id?, name? }, signature { alg: 'ES256', value } }` over
+  `"omni-receipt-v1:evidence-witness:" + digest`.
+  `createEvidenceWitnessStatement` / `verifyEvidenceWitnessStatement` /
+  `verifyEvidenceWitnessQuorum` / `validateEvidenceWitnessStatement` / `evidenceWitnessDigest` /
+  `evidenceWitnessSigningMessage` / `isEvidenceWitnessKeyMap`. Quorum: every supplied statement
+  must verify with a pinned key and agree on the exact four values; distinctness by pinned key
+  material, `witness.keyId` and `witness.id` (same key under two keyIds / same witness.id = one);
+  duplicates rejected, not counted; threshold ≥ 1; `witnessKeys` object or `Map`; unknown option
+  names rejected. Separate from chain-witness statements (different kind, members, prefix, keys).
+  No gossip transport, public log, witness discovery or key distribution; a colluding quorum of
+  pinned keys can endorse a fabricated pack.
+- **Strict guard events (v2-only)** (`src/guard-audit.ts`, SPEC §32.1):
+  `verifyGuardAuditChain(events, { expectedRoot?, strictIds?, strictMembers? })`. `strictIds`
+  requires `id === 'evt-' + seq padded to 6 digits` (`id-mismatch`); `strictMembers` rejects
+  unknown event members (`invalid-event`); both default **off**, so the v1 pack path keeps its
+  0.5.0 behaviour. `GUARD_AUDIT_EVENT_KEYS`, new `GUARD_AUDIT_ERROR_CODES`,
+  `GuardAuditFailureReason` values `id-mismatch` and `invalid-event`. Hashes are
+  omni-guard-0.3.0-compatible and unchanged.
+- **Evidence Pack v2** (`src/evidence-chain.ts`, `schema/evidence-pack-v2.schema.json`,
+  SPEC §31): `evidenceVersion: 2` pack `{ evidenceVersion, evidenceId, supply (+ required
+  signature), guard { audit, root, anchor }, receipt, witnesses, timestamp? }`.
+  `verifyEvidencePack` auto-detects v1/v2 (v1 path unchanged; v1 results gain `evidenceVersion: 1`
+  and an `assurance` block with all new flags false; v2 options passed with a v1 pack are rejected
+  as unknown options). `EVIDENCE_VERSION = 2`, `EVIDENCE_VERSIONS = [1, 2]`,
+  `SUPPLY_ATTESTATION_SIGNATURE_ALG = 'Ed25519'`,
+  `SUPPLY_ATTESTATION_SIGNATURE_PREFIX = 'agent-supply-v1:attestation:'`.
+  - **Signed supply verification:** pinned Ed25519 `supplyPublicKeyJwk` (`{kty:'OKP',
+    crv:'Ed25519', x}`, no `d`) verifies `supply.signature` over
+    `agent-supply-v1:attestation:<attestationDigest>`; `attestationDigest` recomputes over the
+    body **excluding `attestationDigest` and `signature`** (so signing does not change the digest,
+    `supplyDigest` or `evidenceId`). The signature binds the claimed digest; the digest binds the
+    body. Codes: `supply-key-missing`, `supply-key-invalid`, `supply-signature-missing`,
+    `supply-signature-invalid`, `supply-key-id-mismatch`; fail closed when the runtime lacks
+    WebCrypto Ed25519.
+  - **Guard anchor check:** pinned P-256 `guardPublicKeyJwk` verifies `guard.anchor` binding
+    `guard.root` + `audit.length` (no maxAge), with code mapping to
+    `guard-anchor-{signature-invalid,root-mismatch,chain-length-mismatch,signer-key-id-mismatch,
+    issued-in-future,invalid,missing}`.
+  - **Strict guard chain:** `guardAudit` uses `strictIds` + `strictMembers`;
+    `guardEvent` requires the match and the strict chain to pass; failures surface as
+    `guard-chain-invalid` with `[<code>]` in the message. No `guard-event-invalid` code.
+  - **Witness quorum:** pinned `witnessKeys` + `witnessThreshold`; expected values derived from
+    the pack (`pack.evidenceId`, `supply.attestationDigest`, `guard.root`,
+    `receiptDigest(pack.receipt)`); every supplied statement must verify and agree; failures are
+    `evidence-witness-quorum-failed` with the underlying `[<code>]`.
+  - **Timestamp:** optional `timestamp` verified with pinned `tsaPublicKeyJwk` via
+    `verifyReceiptTimestamp` (no maxAge); missing key → `tsa-key-missing`; failures →
+    `timestamp-invalid`; absent → `checks.timestamp = true`, `timestampPresent = false`.
+  - **Result/checks:** 13 checks (`structure, supply, supplySignature, evidenceId, guardAudit,
+    guardRoot, guardAnchor, guardEvent, receipt, receiptAnchor, witnessQuorum, timestamp,
+    timestampPresent`); `ok` requires all except `timestampPresent` and no errors;
+    `assurance { selfConsistent, supplySigned, guardAnchored, witnessed, timestamped, witnesses? }`.
+  - **Options:** strict set adds `supplyPublicKeyJwk`, `guardPublicKeyJwk`, `witnessKeys`,
+    `witnessThreshold`, `tsaPublicKeyJwk`, `expectedSupplyKeyId`, `expectedGuardKeyId`; unknown
+    option names rejected (`invalid-options`). **21 new closed error codes** (total 49), listed
+    in SPEC §31.4.
+- **CLI** (`src/cli.ts`, SPEC §27): `evidence verify` gains `--supply-key <ed25519-jwk-file>`,
+  `--guard-key <public-key.json>`, `--witness-key keyId=FILE` (repeatable; duplicate keyId or
+  missing `=` is a usage error), `--witness-threshold N`, `--tsa-key <public-key.json>`,
+  `--expected-supply-key-id`, `--expected-guard-key-id`; v1/v2 auto-detected; `--json` prints
+  `evidenceVersion`, `checks`, `assurance`, `witnesses`, `errors`; human output shows version and
+  assurance flags. Help updated.
+- **Schemas (10 → 13):** `guard-audit-anchor.schema.json`, `evidence-witness.schema.json`,
+  `evidence-pack-v2.schema.json` (strict; references receipt/guard-audit-anchor/evidence-witness/
+  timestamp-evidence; guard event requires `id` matching `^evt-[0-9]{6}$`; supply requires
+  `signature`). `evidence-pack.schema.json` is unchanged.
+- **Real fixture** `vectors/evidence-v2/` (23 files, TEST-ONLY keys, README with provenance):
+  generated by `tools/generate-evidence-v2-vector.ts` from real sibling outputs — agent-supply
+  5.1.0 at `87e90ff` (`build_supply_attestation` + `sign_supply_attestation`, Ed25519), omni-guard
+  0.3.0 at `b831882` (real `createGuard` approval flow `approval_requested` →
+  `approval_approved` → `executed`/`success`), plus real `issueApprovalAttestation` /
+  `issueReceipt`, `createGuardAuditAnchor`, 3 `createEvidenceWitnessStatement` (threshold 2 of 3)
+  and a local-TSA RFC 3161 token + `createTimestampEvidence`. `manifest.json` records sibling
+  commits, `verifyAt.now`, expected values and verification key files.
+- **Tests (+21, total 233):** `test/guard-anchor.test.ts` (4), `test/evidence-witness.test.ts`
+  (5), `test/evidence-v2.test.ts` (8 in-memory packs, including the contract's Ed25519 test vector
+  B and the tamper matrix: supply signature unsigned/tampered/wrong key/keyId, guard anchor
+  missing/tampered/wrong key/root/length/signer/future/unknown members, strict guard event
+  unknown member/id mismatch/hash edit, witness threshold/duplicate/same-key-two-keyIds/unknown
+  key/future, timestamp present/absent/tampered/wrong key, evidenceId/receipt tamper, unknown
+  options, malformed packs never throw), `test/evidence-v2-fixture.test.ts` (4: real fixture,
+  tamper matrix, CLI end-to-end success/failures, v1 fixture untouched); `test/evidence-chain.test.ts`
+  v1 tests updated only for version-aware shape and the changed `EVIDENCE_VERSION` constant
+  (25/25); `test/schema.test.ts` (13 schemas + new spot tests), `test/portability.test.ts`
+  (new assets, 0.6.0), `test/cli.test.ts` version. Full `node --test`: **233/233**; conformance
+  **80 + 50 = 130**, reference and independent Node/OpenSSL paths green.
+- **Docs:** README (0.6.0 rows, Evidence Pack v2 section and limits, API/CLI tables, counts,
+  link to the three-repo demo `https://github.com/jiangyilun666/omni-evidence-demo`), SPEC
+  (§29–§32), ROADMAP, SECURITY, GOVERNANCE, `tools/README.md`, fixture READMEs.
+- **Version:** package `0.6.0` (description/keywords updated). `evidenceVersion: 1` remains
+  supported; wire format v1 and all existing versions unchanged.
+
 ## [0.5.0] — 2026-12-17
 
 Preview milestone: "evidence & anchoring" for the Agent Action Receipts track. **Wire
