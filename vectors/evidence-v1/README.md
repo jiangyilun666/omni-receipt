@@ -93,8 +93,7 @@ recorded per regeneration):
   and digest are assembled exactly as contract §2 specifies. Findings: one `info` finding
   `ast-audit-clean`; verdict `pass`; summary `{errors: 0, warnings: 0, info: 1}`; `skill.files` =
   `manifest.json` and `skill.py` with SHA-256 over raw bytes, sorted by path.
-- **omni-guard** — base `8faaec2` plus guard-eng's `evidenceId` work in progress at generation time
-  (commit hash recorded when final regeneration runs). Events come from a real
+- **omni-guard** — commit `6e803ec` (omni-guard 0.2.0). Events come from a real
   `createGuard({ agent: 'agent-evidence-demo', actor: 'agent-evidence-demo', now })` clocked at
   `2026-12-17T00:00:00.000Z`: `guard.call('email.send', params, handler, { evidenceId, requestId })`
   → `approval_required`, `guard.approve(approvalId, 'human-approver-maya')` at +5 s,
