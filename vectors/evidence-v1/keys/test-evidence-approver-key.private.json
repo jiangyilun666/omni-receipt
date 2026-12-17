@@ -1,0 +1,15 @@
+{
+  "name": "test-evidence-approver-key",
+  "role": "approver",
+  "keyId": "test-evidence-approver-key",
+  "keyFingerprint": "2729df0f24c34bca89c1453add8c9e840545db0aab8dc46d4a3c56820e4d8a21",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed PRIVATE key for omni-receipt evidence-v1 fixture and local demos. Never use it in production.",
+  "privateKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "g0y9FD4GmNqHQYLLKQhI953_9UtlEqVkBYab251hX_I",
+    "y": "0RNfgPp7-HxFYB7xY7a2-8U3l5klmiTrvAY1qiRMqNc",
+    "d": "f_PRxybOJYY79L8tJu56CoKy-SK8leR2ceB34oAMIJQ"
+  }
+}

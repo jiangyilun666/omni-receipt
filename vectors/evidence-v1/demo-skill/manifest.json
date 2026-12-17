@@ -1,0 +1,17 @@
+{
+  "name": "demo-skill",
+  "version": "0.1.0",
+  "author": "Example Evidence Team",
+  "description": "Minimal benign skill used by the evidence-v1 fixture: reads a local JSON configuration file.",
+  "permissions": {
+    "file_read": [
+      "config/*.json"
+    ],
+    "file_write": [],
+    "network_access": false,
+    "shell_execution": false
+  },
+  "dependencies": [],
+  "publisher_did": "did:web:example.com:demo-skill",
+  "digest": "500374bc82e400aacee7f95f0fbf31efb0c50fa67085168243a8f8c010faa9b2"
+}

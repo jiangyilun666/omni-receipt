@@ -1,0 +1,14 @@
+{
+  "name": "test-evidence-other-key",
+  "role": "issuer-or-approver",
+  "keyId": "test-evidence-other-key",
+  "keyFingerprint": "c46be530cc07ce3c82e00a451507ccaa27a8c1e4402ba93454edbfbba9579ff4",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed key for omni-receipt evidence-v1 fixture and local demos. Never use it in production.",
+  "publicKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "yOq-ld6-Ks4khN_L0OuskIIAS4SBldcIZnTxEksBRGI",
+    "y": "Xr2P0mD1iLWuXnvRJI3qsaMy0Z3m5ssPAprMCcQNXIw"
+  }
+}

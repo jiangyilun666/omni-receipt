@@ -1,0 +1,191 @@
+{
+  "evidenceVersion": 1,
+  "evidenceId": "9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90",
+  "supply": {
+    "attestationVersion": 1,
+    "kind": "agent-supply.skill-audit",
+    "issuedAt": "2026-12-17T00:00:00.000Z",
+    "skill": {
+      "name": "demo-skill",
+      "version": "0.1.0",
+      "files": [
+        {
+          "path": "manifest.json",
+          "sha256": "21b1de27ce21540f98014e98458d55ef78c8074a11bc3990f39dc0b8e72ef3c8"
+        },
+        {
+          "path": "skill.py",
+          "sha256": "e95452cb30f895aee44525b1022715f86f071f5b4150fc3035b5a4968a65a1ff"
+        }
+      ]
+    },
+    "verdict": "pass",
+    "summary": {
+      "errors": 0,
+      "warnings": 0,
+      "info": 1
+    },
+    "findings": [
+      {
+        "severity": "info",
+        "code": "ast-audit-clean",
+        "message": "AST policy matched declared permissions across 1 source file(s)",
+        "field": ""
+      }
+    ],
+    "attestationDigest": "f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b"
+  },
+  "guard": {
+    "audit": [
+      {
+        "id": "evt-000001",
+        "seq": 1,
+        "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "hash": "4981db0c9421a55db9139a3386035b1fee876f9a417f5c5ce7c62c73a5a87f3a",
+        "ts": 1797465600000,
+        "type": "approval_requested",
+        "actor": "agent-evidence-demo",
+        "agent": "agent-evidence-demo",
+        "action": "email.send",
+        "service": "email",
+        "resource": "alice@example.com",
+        "riskLevel": "high",
+        "verdict": "approve",
+        "result": "pending",
+        "paramsMasked": {
+          "to": "alice@example.com",
+          "subject": "hello"
+        },
+        "reasonKeys": [
+          "reason.highRisk",
+          "reason.irreversible",
+          "reason.manualApproval"
+        ],
+        "requestId": "req-evidence-approval",
+        "approvalId": "apr-79f0939e-01f3-482f-8cf1-b5620d75d7b7",
+        "fingerprint": "245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83",
+        "evidenceId": "9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90"
+      },
+      {
+        "id": "evt-000002",
+        "seq": 2,
+        "prevHash": "4981db0c9421a55db9139a3386035b1fee876f9a417f5c5ce7c62c73a5a87f3a",
+        "hash": "e1f67536654570e20a69866682a4e1dd61b1c7bb4ab6eb4dfbc34bdfcfe15521",
+        "ts": 1797465605000,
+        "type": "approval_approved",
+        "actor": "human-approver-maya",
+        "agent": "agent-evidence-demo",
+        "action": "email.send",
+        "service": "email",
+        "resource": "alice@example.com",
+        "riskLevel": "high",
+        "verdict": "approve",
+        "result": "approved",
+        "paramsMasked": {
+          "to": "alice@example.com",
+          "subject": "hello"
+        },
+        "reasonKeys": [
+          "reason.highRisk",
+          "reason.irreversible",
+          "reason.manualApproval"
+        ],
+        "approvalId": "apr-79f0939e-01f3-482f-8cf1-b5620d75d7b7",
+        "approver": "human-approver-maya",
+        "fingerprint": "245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83"
+      },
+      {
+        "id": "evt-000003",
+        "seq": 3,
+        "prevHash": "e1f67536654570e20a69866682a4e1dd61b1c7bb4ab6eb4dfbc34bdfcfe15521",
+        "hash": "c21ddf9e35d019317cfa0c12411292a49970c4a908fb9ad1ded13b2619b4a60c",
+        "ts": 1797465610000,
+        "type": "executed",
+        "actor": "agent-evidence-demo",
+        "agent": "agent-evidence-demo",
+        "action": "email.send",
+        "service": "email",
+        "resource": "alice@example.com",
+        "riskLevel": "high",
+        "verdict": "approve",
+        "result": "success",
+        "paramsMasked": {
+          "to": "alice@example.com",
+          "subject": "hello"
+        },
+        "reasonKeys": [
+          "reason.highRisk",
+          "reason.irreversible",
+          "reason.manualApproval"
+        ],
+        "requestId": "req-evidence-approval",
+        "approvalId": "apr-79f0939e-01f3-482f-8cf1-b5620d75d7b7",
+        "approver": "human-approver-maya",
+        "fingerprint": "245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83",
+        "evidenceId": "9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90"
+      }
+    ],
+    "root": "c21ddf9e35d019317cfa0c12411292a49970c4a908fb9ad1ded13b2619b4a60c"
+  },
+  "receipt": {
+    "body": {
+      "version": 1,
+      "id": "rcpt-evidence-approval-1",
+      "issuedAt": "2026-12-17T00:00:10.002Z",
+      "issuer": {
+        "keyId": "test-evidence-issuer-key",
+        "id": "evidence-demo-issuer",
+        "name": "Evidence fixture test-only issuer"
+      },
+      "actor": {
+        "type": "agent",
+        "id": "agent-evidence-demo",
+        "name": "Evidence Demo Agent"
+      },
+      "action": {
+        "service": "email",
+        "action": "email.send",
+        "resource": "alice@example.com",
+        "paramsFingerprint": "245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83"
+      },
+      "decision": {
+        "decision": "approved",
+        "risk": "high",
+        "reversibility": "irreversible"
+      },
+      "outcome": {
+        "status": "succeeded",
+        "resultSummary": "fixture handler ran",
+        "startedAt": "2026-12-17T00:00:10.000Z",
+        "finishedAt": "2026-12-17T00:00:10.001Z"
+      },
+      "approval": {
+        "payload": {
+          "version": 1,
+          "approvalId": "apr-79f0939e-01f3-482f-8cf1-b5620d75d7b7",
+          "approver": {
+            "id": "human-approver-maya",
+            "keyId": "test-evidence-approver-key",
+            "name": "Maya (fixture approver)"
+          },
+          "actor": "agent-evidence-demo",
+          "service": "email",
+          "action": "email.send",
+          "resource": "alice@example.com",
+          "paramsFingerprint": "245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83",
+          "approvedAt": "2026-12-17T00:00:05.000Z",
+          "expiresAt": "2026-12-17T00:05:00.000Z"
+        },
+        "signature": {
+          "alg": "ES256",
+          "value": "X7IdfSiAOxEtPeYPAhbWicuy_4LazDnVq7FoEeRAXnf_8uY94rLlRQOWXLghFwBRCKYuB5tcdHoYZ5HCX65JYw"
+        }
+      },
+      "auditAnchor": "c21ddf9e35d019317cfa0c12411292a49970c4a908fb9ad1ded13b2619b4a60c"
+    },
+    "signature": {
+      "alg": "ES256",
+      "value": "fIyN4lTg29S_sYNSZBK571g5AumFD668eqYw_Ll_cLIlp0EDm69VLI2j8QjreVirhZELmqSQIzIU7Pj9yhOJUA"
+    }
+  }
+}
