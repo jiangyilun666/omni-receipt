@@ -124,8 +124,21 @@ snapshot, not a deterministic byte-for-byte output.
 
 ## How to regenerate
 
-Run from the workspace root with the three sibling checkouts present (`omni-receipt/`, `omni-guard/`,
-`agent-supply/`) and record the three commit hashes plus the command output in this README:
+In the workspace (with `../omni-guard` and `../agent-supply` checked out next to `omni-receipt`), run
+
+```
+node tools/generate-evidence-vector.ts
+```
+
+from the omni-receipt repository root. The tool reuses the committed test-only keys (never
+overwriting them), calls agent-supply's `build_supply_attestation`, the real omni-guard
+`createGuard`, and omni-receipt's `issueApprovalAttestation` / `issueReceipt`, then rewrites
+`evidence-pack.json` and `evidence-pack-auto.json` and prints the digests, roots, evidence ids and
+event summaries to record here. It requires the sibling checkouts, so it is a workspace maintenance
+helper (not part of the published library API). Record the three commit hashes plus the command
+output in this README, then re-run `node --test test/evidence-chain.test.ts`.
+
+The tool performs these steps:
 
 1. `agent-supply`: build the attestation for `omni-receipt/vectors/evidence-v1/demo-skill` with
    `build_supply_attestation(skill_path, issued_at="2026-12-17T00:00:00.000Z")` (Python 3.10+,
@@ -153,8 +166,7 @@ Run from the workspace root with the three sibling checkouts present (`omni-rece
 
 The fixture keys were created once with the repository's `generateKeyPair()` / WebCrypto (the same
 method as `tools/init-test-keys.ts`); private halves are committed only because these keys are
-test-only. A scratch generator script was used for the first generation and is intentionally not
-committed (it reached into sibling checkouts); the steps above are the reproducible description.
+test-only.
 
 ## Threat model — what verification proves and does not prove
 
