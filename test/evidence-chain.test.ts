@@ -46,6 +46,7 @@ const approver = readJson('keys/test-evidence-approver-key.public.json').publicK
 const approverPrivate = readJson('keys/test-evidence-approver-key.private.json').privateKeyJwk;
 const other = readJson('keys/test-evidence-other-key.public.json').publicKeyJwk;
 const PACK: any = readJson('evidence-pack.json');
+const AUTO_PACK: any = readJson('evidence-pack-auto.json');
 const FIXTURE_EVIDENCE_ID: string = PACK.evidenceId;
 const FIXTURE_PARAMS = { to: 'alice@example.com', subject: 'hello' };
 const NOW = '2026-12-17T00:01:00.000Z';
@@ -258,6 +259,37 @@ test('committed fixture: evidenceId and supply/guard/receipt linkage are real cr
     previous = event.hash;
   }
   assert.equal(previous, PACK.guard.root);
+});
+
+test('committed auto-approved (approval-less) fixture: a real allow-path executed event verifies without an approver key', async () => {
+  assert.equal('approval' in AUTO_PACK.receipt.body, false);
+  assert.equal(AUTO_PACK.receipt.body.decision.decision, 'auto-approved');
+  assert.equal(AUTO_PACK.receipt.body.action.action, 'file.read');
+  assert.equal(AUTO_PACK.supply.attestationDigest, PACK.supply.attestationDigest, 'both fixtures embed the same supply attestation');
+  assert.notEqual(AUTO_PACK.evidenceId, PACK.evidenceId, 'a different action/params gives a different evidenceId');
+  const executed = executedEvents(AUTO_PACK);
+  assert.equal(executed.length, 1);
+  assert.equal('approvalId' in executed[0], false, 'an auto-allowed executed event carries no approvalId');
+  assert.equal(executed[0].fingerprint, AUTO_PACK.receipt.body.action.paramsFingerprint, 'allow-path executed events carry the params fingerprint');
+  assert.equal(executed[0].evidenceId, AUTO_PACK.evidenceId);
+  assert.equal(AUTO_PACK.receipt.body.auditAnchor, AUTO_PACK.guard.root);
+
+  const result = await verifyEvidencePack(AUTO_PACK, { issuerPublicKeyJwk: issuer, now: NOW });
+  assertResultShape(result);
+  assert.equal(result.ok, true, JSON.stringify(result.errors));
+  expectChecks(result, {});
+  assert.equal(result.evidenceId, AUTO_PACK.evidenceId);
+
+  const withApprover = await verifyEvidencePack(AUTO_PACK, { issuerPublicKeyJwk: issuer, approverPublicKeyJwk: approver, now: NOW });
+  assertResultShape(withApprover);
+  assert.equal(withApprover.ok, true, JSON.stringify(withApprover.errors));
+
+  const required = await verifyEvidencePack(AUTO_PACK, { issuerPublicKeyJwk: issuer, now: NOW, requireApproval: true });
+  assertResultShape(required);
+  assert.equal(required.ok, false);
+  expectChecks(required, { receipt: false });
+  assert.ok(hasCode(required, 'receipt-invalid'));
+  assert.match(required.errors.find((entry) => entry.code === 'receipt-invalid')?.message ?? '', /\[approval-missing\]/);
 });
 
 test('approval-less (auto-allowed) pack verifies without an approver key; requireApproval rejects it', async () => {

@@ -31,15 +31,14 @@ that the parameters listed were the parameters executed. See "Threat model" belo
 > `audit_skill_dir` result for `demo-skill/` using the exact contract §2 body/digest rule, because
 > `build_supply_attestation` had not landed when this fixture was first committed. It will be
 > regenerated with the real builder (and the guard-eng/ supply-eng commit hashes recorded here)
-> before release; the shape and digest rule are already the contract's. An auto-allowed
-> (approval-less) pack will be added from real omni-guard output once the allow-path executed event
-> records `fingerprint` (required by the contract's event-matching rule).
+> before release; the shape and digest rule are already the contract's.
 
 ## Files
 
 | Path | What it is |
 | --- | --- |
 | `evidence-pack.json` | The approval-bearing pack: `email.send` with params `{ "to": "alice@example.com", "subject": "hello" }`, an embedded omni-receipt approval attestation whose `approvalId` equals the executed guard event's `approvalId`, and a three-event guard chain (`approval_requested`, `approval_approved`, `executed`/`success`). |
+| `evidence-pack-auto.json` | The approval-less (auto-allowed) pack: `file.read` with params `{ "path": "/work/config/app.json" }` (allowed by the guard with `allowedRoots: ["/work"]`), one `executed`/`success` guard event with no `approvalId` and with `fingerprint`, a receipt with decision `auto-approved` and no embedded approval. Same supply attestation, different evidence id. |
 | `demo-skill/` | The small benign skill audited by agent-supply to produce the supply attestation: `manifest.json` (with self-declared digest) and `skill.py`. Committed so the attestation can be regenerated deterministically. |
 | `keys/` | The **fixed test-only** P-256 keys for this fixture (public and private halves). |
 
@@ -78,9 +77,11 @@ Computed independently in Node and Python (both implementations agree); asserted
 | canonical preimage | `{"action":"email.send","paramsFingerprint":"245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83","supplyDigest":"e74512d661c01e3e3f2974e306fe2bade6cd3ee210f7594c568402419be9df95"}` |
 | **evidenceId** | **`60cf4258bd00e11c0cc790117b6f89eb9cd0410703ac509f0dca2428aa4177b9`** |
 
-The fixture's own identity is different because its supply attestation lists the demo skill's files
-and findings: `evidenceId = 9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90`,
-`supplyDigest = f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b`.
+The fixtures' own identities are different because the supply attestation lists the demo skill's
+files and findings: `supplyDigest = f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b`,
+approval pack `evidenceId = 9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90`
+(`email.send`), auto pack `evidenceId = 98784ac6c0393ec5977467b7c3b3cceed3acdbf5c64daf652b1f7a614ad5dc2e`
+(`file.read`, same supply digest).
 
 ## Provenance
 
@@ -99,7 +100,11 @@ recorded per regeneration):
   → `approval_required`, `guard.approve(approvalId, 'human-approver-maya')` at +5 s,
   `guard.execute(approvalId, handler, undefined, { evidenceId, requestId })` at +10 s. The
   `approval_requested` and `executed` events carry `evidenceId`; `approval_approved` does not
-  (it is written by `approve`, not by the call/execute). `guard.root` is the last event hash.
+  (it is written by `approve`, not by the call/execute). The auto pack comes from a second guard
+  (`createGuard({ ..., allowedRoots: ['/work'] })`, same clock base) running
+  `guard.call('file.read', { path: '/work/config/app.json' }, handler, { evidenceId, requestId })`
+  at +1 s, which takes the direct allow path: one `executed`/`success` event with `fingerprint`,
+  no `approvalId`. `guard.root` is the last event hash in each pack.
 - **omni-receipt** — base `c0c49e0` plus this verifier's commit. The approval is a real
   `issueApprovalAttestation` (approver `human-approver-maya`, key id `test-evidence-approver-key`,
   `approvalId` copied from the guard approval request, `approvedAt` +5 s, `expiresAt` +5 min, same
@@ -130,14 +135,20 @@ Run from the workspace root with the three sibling checkouts present (`omni-rece
    `evidenceId = computeEvidenceId({ action: 'email.send', paramsFingerprint: fingerprint(params), supplyDigest: supply.attestationDigest })`
    and run the approval flow above (`call` → `approve` → `execute`, passing `{ evidenceId, requestId }`
    as context to `call`/`execute`). Take `guard.audit()` and `root = audit[audit.length - 1].hash`.
-3. `omni-receipt`: issue the approval with `issueApprovalAttestation` (fields above, `approvalId` =
-   the guard approval id, `approvedAt` = +5 s, `expiresAt` = +5 min, params = the same params) and
-   the receipt with `issueReceipt` (fields above, `issuedAt` = +10.002 s, `auditAnchor` = root,
-   `id: 'rcpt-evidence-approval-1'`). Assemble
+3. `omni-receipt` (approval pack): issue the approval with `issueApprovalAttestation` (fields
+   above, `approvalId` = the guard approval id, `approvedAt` = +5 s, `expiresAt` = +5 min,
+   params = the same params) and the receipt with `issueReceipt` (fields above, `issuedAt` =
+   +10.002 s, `auditAnchor` = root, `id: 'rcpt-evidence-approval-1'`). Assemble
    `{ evidenceVersion: 1, evidenceId, supply, guard: { audit, root }, receipt }` and write it as
-   `evidence-pack.json` (2-space JSON, trailing newline). Keys are loaded from `keys/`; do not
-   regenerate the key files unless you intend to replace every fixture.
-4. Re-run `node --test test/evidence-chain.test.ts` and update the commit hashes/digests above. The
+   `evidence-pack.json` (2-space JSON, trailing newline).
+4. `omni-receipt` (auto pack): same supply, `evidenceId = computeEvidenceId({ action: 'file.read',
+   paramsFingerprint: fingerprint({ path: '/work/config/app.json' }), supplyDigest })`; issue the
+   receipt with `issueReceipt` (action `file`/`file.read`/resource `/work/config/app.json`, decision
+   `auto-approved`, risk `low`, reversibility `reversible`, outcome `succeeded` at +1 s..+1.001 s,
+   `issuedAt` = +1.002 s, `id: 'rcpt-evidence-auto-1'`, `auditAnchor` = auto guard root, no
+   approval) and write `evidence-pack-auto.json`. Keys are loaded from `keys/`; do not regenerate
+   the key files unless you intend to replace every fixture.
+5. Re-run `node --test test/evidence-chain.test.ts` and update the commit hashes/digests above. The
    full suite (`node --test`) also checks `schema/evidence-pack.schema.json` against the fixture.
 
 The fixture keys were created once with the repository's `generateKeyPair()` / WebCrypto (the same
@@ -211,7 +222,7 @@ and derives every in-test negative case from it (supply digest/verdict/content e
 `auditAnchor` mismatches, wrong action/service/fingerprint/`evidenceId` on the executed event,
 approval-link mismatches, receipt edits with and without re-signing using the test-only issuer key,
 wrong keys, options validation, malformed inputs, no-throw fuzzing, schema checks). An approval-less
-(auto-allowed) pack is constructed in-test from the fixture's executed event (approval removed, the
-event's `fingerprint` set, chain rebuilt, receipt re-signed with the test-only issuer key) so the
-no-approval path is covered today; a committed real auto-allowed pack will be added on
-regeneration. All negative-case generation uses only the committed test-only keys.
+(auto-allowed) pack is both committed (`evidence-pack-auto.json`, real allow-path guard output) and
+constructed in-test from the approval fixture's executed event (approval removed, the event's
+`fingerprint` set, chain rebuilt, receipt re-signed with the test-only issuer key) for tamper
+variants. All negative-case generation uses only the committed test-only keys.

@@ -1,0 +1,107 @@
+{
+  "evidenceVersion": 1,
+  "evidenceId": "98784ac6c0393ec5977467b7c3b3cceed3acdbf5c64daf652b1f7a614ad5dc2e",
+  "supply": {
+    "attestationVersion": 1,
+    "kind": "agent-supply.skill-audit",
+    "issuedAt": "2026-12-17T00:00:00.000Z",
+    "skill": {
+      "name": "demo-skill",
+      "version": "0.1.0",
+      "files": [
+        {
+          "path": "manifest.json",
+          "sha256": "21b1de27ce21540f98014e98458d55ef78c8074a11bc3990f39dc0b8e72ef3c8"
+        },
+        {
+          "path": "skill.py",
+          "sha256": "e95452cb30f895aee44525b1022715f86f071f5b4150fc3035b5a4968a65a1ff"
+        }
+      ]
+    },
+    "verdict": "pass",
+    "summary": {
+      "errors": 0,
+      "warnings": 0,
+      "info": 1
+    },
+    "findings": [
+      {
+        "severity": "info",
+        "code": "ast-audit-clean",
+        "message": "AST policy matched declared permissions across 1 source file(s)",
+        "field": ""
+      }
+    ],
+    "attestationDigest": "f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b"
+  },
+  "guard": {
+    "audit": [
+      {
+        "id": "evt-000001",
+        "seq": 1,
+        "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
+        "hash": "ff53a8be32f9bc7b35cf3479a2ad19bcb96a9394b5c5ae2c33677738f432ecf4",
+        "ts": 1797465601000,
+        "type": "executed",
+        "actor": "agent-evidence-demo",
+        "agent": "agent-evidence-demo",
+        "action": "file.read",
+        "service": "file",
+        "resource": "/work/config/app.json",
+        "riskLevel": "low",
+        "verdict": "allow",
+        "result": "success",
+        "paramsMasked": {
+          "path": "/work/config/app.json"
+        },
+        "reasonKeys": [
+          "reason.lowRisk"
+        ],
+        "requestId": "req-evidence-auto",
+        "fingerprint": "bd3b4239794e2fbdd1f051161883e023e7a9184f036a8358831945de758e859f",
+        "evidenceId": "98784ac6c0393ec5977467b7c3b3cceed3acdbf5c64daf652b1f7a614ad5dc2e"
+      }
+    ],
+    "root": "ff53a8be32f9bc7b35cf3479a2ad19bcb96a9394b5c5ae2c33677738f432ecf4"
+  },
+  "receipt": {
+    "body": {
+      "version": 1,
+      "id": "rcpt-evidence-auto-1",
+      "issuedAt": "2026-12-17T00:00:01.002Z",
+      "issuer": {
+        "keyId": "test-evidence-issuer-key",
+        "id": "evidence-demo-issuer",
+        "name": "Evidence fixture test-only issuer"
+      },
+      "actor": {
+        "type": "agent",
+        "id": "agent-evidence-demo",
+        "name": "Evidence Demo Agent"
+      },
+      "action": {
+        "service": "file",
+        "action": "file.read",
+        "resource": "/work/config/app.json",
+        "paramsFingerprint": "bd3b4239794e2fbdd1f051161883e023e7a9184f036a8358831945de758e859f"
+      },
+      "decision": {
+        "decision": "auto-approved",
+        "risk": "low",
+        "reversibility": "reversible"
+      },
+      "outcome": {
+        "status": "succeeded",
+        "resultSummary": "fixture handler ran",
+        "startedAt": "2026-12-17T00:00:01.000Z",
+        "finishedAt": "2026-12-17T00:00:01.001Z"
+      },
+      "auditAnchor": "ff53a8be32f9bc7b35cf3479a2ad19bcb96a9394b5c5ae2c33677738f432ecf4"
+    },
+    "signature": {
+      "alg": "ES256",
+      "value": "uKWjLUZLC4tLTeWIuVFgi7YritUl_QOqijpnKW7VTx8SuoW0tOkW8Di23LBRpneW6WFjqHewIxoZxxRXdvX7aA"
+    }
+  }
+}
