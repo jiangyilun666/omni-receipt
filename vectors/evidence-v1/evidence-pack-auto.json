@@ -2,12 +2,19 @@
   "evidenceVersion": 1,
   "evidenceId": "98784ac6c0393ec5977467b7c3b3cceed3acdbf5c64daf652b1f7a614ad5dc2e",
   "supply": {
+    "attestationDigest": "f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b",
     "attestationVersion": 1,
-    "kind": "agent-supply.skill-audit",
+    "findings": [
+      {
+        "code": "ast-audit-clean",
+        "field": "",
+        "message": "AST policy matched declared permissions across 1 source file(s)",
+        "severity": "info"
+      }
+    ],
     "issuedAt": "2026-12-17T00:00:00.000Z",
+    "kind": "agent-supply.skill-audit",
     "skill": {
-      "name": "demo-skill",
-      "version": "0.1.0",
       "files": [
         {
           "path": "manifest.json",
@@ -17,23 +24,16 @@
           "path": "skill.py",
           "sha256": "e95452cb30f895aee44525b1022715f86f071f5b4150fc3035b5a4968a65a1ff"
         }
-      ]
+      ],
+      "name": "demo-skill",
+      "version": "0.1.0"
     },
-    "verdict": "pass",
     "summary": {
       "errors": 0,
-      "warnings": 0,
-      "info": 1
+      "info": 1,
+      "warnings": 0
     },
-    "findings": [
-      {
-        "severity": "info",
-        "code": "ast-audit-clean",
-        "message": "AST policy matched declared permissions across 1 source file(s)",
-        "field": ""
-      }
-    ],
-    "attestationDigest": "f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b"
+    "verdict": "pass"
   },
   "guard": {
     "audit": [
@@ -101,7 +101,7 @@
     },
     "signature": {
       "alg": "ES256",
-      "value": "mJ7nk_WLUHB3Gq4RBT-rkLIgFvMQJpFJzPRdWNSnyKhf9BxcnX-GWMj72Vq2l7_YtetBTxRHTRWshWTO0ocOFg"
+      "value": "1b9PZEAOzWFc3RmYr8ZkqZCw2QoDN1HkD2h4NBilyIS-gl9mxJSfDyUjYaa-5RHIIgtpq58CV_UogijN7S5faw"
     }
   }
 }

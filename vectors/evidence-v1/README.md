@@ -25,14 +25,6 @@ supply digest.
 keys and the verifier's rules* — it is not proof that the skill was safe, that the guard ran, or
 that the parameters listed were the parameters executed. See "Threat model" below.
 
-> **STATUS — provisional supply section.** The guard events and the receipt in `evidence-pack.json`
-> were produced by the real omni-guard and omni-receipt code at the revisions listed under
-> "Provenance". The embedded **supply attestation** is assembled from the real agent-supply
-> `audit_skill_dir` result for `demo-skill/` using the exact contract §2 body/digest rule, because
-> `build_supply_attestation` had not landed when this fixture was first committed. It will be
-> regenerated with the real builder (and the guard-eng/ supply-eng commit hashes recorded here)
-> before release; the shape and digest rule are already the contract's.
-
 ## Files
 
 | Path | What it is |
@@ -85,15 +77,16 @@ approval pack `evidenceId = 9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c
 
 ## Provenance
 
-Generated from the repositories' real code, not hand-written hashes (values in parentheses are
-recorded per regeneration):
+Generated from the repositories' real code by `tools/generate-evidence-vector.ts`; no hash or
+signature in the fixture is hand-written. Commits used for the committed fixture:
 
-- **agent-supply** — base `c9d4a7a`; `audit_skill_dir` on `demo-skill/`. `build_supply_attestation`
-  was not yet committed at first generation (see the provisional status note); the attestation body
-  and digest are assembled exactly as contract §2 specifies. Findings: one `info` finding
-  `ast-audit-clean`; verdict `pass`; summary `{errors: 0, warnings: 0, info: 1}`; `skill.files` =
-  `manifest.json` and `skill.py` with SHA-256 over raw bytes, sorted by path.
-- **omni-guard** — commit `6e803ec` (omni-guard 0.2.0). Events come from a real
+- **agent-supply `a5a2fe5`** (v5.0.0; `build_supply_attestation` added in `deca590`): the embedded
+  `supply` object is the builder's exact output for `demo-skill/` with
+  `issued_at="2026-12-17T00:00:00.000Z"`. Verdict `pass`; summary `{errors: 0, warnings: 0, info: 1}`;
+  one `info` finding `ast-audit-clean`; `skill.files` = `manifest.json` and `skill.py` with SHA-256
+  over raw bytes, sorted by path; `attestationDigest =
+  f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b`.
+- **omni-guard `6e803ec`** (0.2.0). Events come from a real
   `createGuard({ agent: 'agent-evidence-demo', actor: 'agent-evidence-demo', now })` clocked at
   `2026-12-17T00:00:00.000Z`: `guard.call('email.send', params, handler, { evidenceId, requestId })`
   → `approval_required`, `guard.approve(approvalId, 'human-approver-maya')` at +5 s,
@@ -104,22 +97,35 @@ recorded per regeneration):
   `guard.call('file.read', { path: '/work/config/app.json' }, handler, { evidenceId, requestId })`
   at +1 s, which takes the direct allow path: one `executed`/`success` event with `fingerprint`,
   no `approvalId`. `guard.root` is the last event hash in each pack.
-- **omni-receipt** — base `c0c49e0` plus this verifier's commit. The approval is a real
-  `issueApprovalAttestation` (approver `human-approver-maya`, key id `test-evidence-approver-key`,
-  `approvalId` copied from the guard approval request, `approvedAt` +5 s, `expiresAt` +5 min, same
-  actor/service/action/resource/params); the receipt is a real `issueReceipt` (issuer
-  `test-evidence-issuer-key`, `auditAnchor = guard.root`, decision `approved`, risk `high`,
-  reversibility `irreversible`, outcome `succeeded` +10 s..+10.001 s, issued +10.002 s).
-  `action.paramsFingerprint` is the same `245994f0…` fingerprint the guard event carries.
+- **omni-receipt** — the commit that contains this fixture (0.5.0 release candidate; the receipt
+  format modules `src/receipt.ts`, `src/approval.ts`, `src/keys.ts`, `src/hash.ts`, `src/time.ts`
+  are unchanged from `c0c49e0`; the evidence verifier, schema, tests and fixture were added in
+  commits `cc3e852`.. this one). The approval is a real `issueApprovalAttestation` (approver
+  `human-approver-maya`, key id `test-evidence-approver-key`, `approvalId` copied from the guard
+  approval request, `approvedAt` +5 s, `expiresAt` +5 min, same actor/service/action/resource/params);
+  the receipt is a real `issueReceipt` (issuer `test-evidence-issuer-key`, `auditAnchor = guard.root`,
+  decision `approved`, risk `high`, reversibility `irreversible`, outcome `succeeded`
+  +10 s..+10.001 s, issued +10.002 s). `action.paramsFingerprint` is the same `245994f0…`
+  fingerprint the guard event carries.
 - **Test-only**: the two key pairs, the `demo-skill` example, the fixed timestamps, the handler's
-  return value, and the `requestId`/actor labels. **Real**: the supply audit findings and file
-  hashes, the guard event shapes/hashes/chain, the approval and receipt signatures and digests.
-  **Provisional**: the supply-attestation assembly (see top note).
+  return value, and the `requestId`/actor labels. **Real**: the supply attestation (its audit
+  findings, file hashes and digest come from agent-supply's builder), the guard event
+  shapes/hashes/chain, the approval and receipt signatures and digests.
 
-Signatures are ECDSA P-256: they are randomized, so regenerating the fixture produces different
-signature bytes and a fresh guard `approvalId` UUID. Digests like `supplyDigest` and `evidenceId`
-change only if the audited skill or the guard's timestamps/ids change; the committed fixture is a
-snapshot, not a deterministic byte-for-byte output.
+Regeneration record (2026-12-17, the run that produced the committed files):
+
+- `supplyDigest = f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b` (same in both packs)
+- approval pack: `evidenceId = 9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90`,
+  `guard.root = 0ac5f97e6b125c49d7bda8db62372cba672dc552e6cacbfa612f8f8aee1b2f47` (3 events),
+  guard `approvalId = apr-4c28985c-5e06-41d4-9f43-633c17344bea`
+- auto pack: `evidenceId = 98784ac6c0393ec5977467b7c3b3cceed3acdbf5c64daf652b1f7a614ad5dc2e`,
+  `guard.root = ff53a8be32f9bc7b35cf3479a2ad19bcb96a9394b5c5ae2c33677738f432ecf4` (1 event)
+
+`supplyDigest` and `evidenceId` are deterministic given the audited skill, action, params and
+timestamps. Signatures are ECDSA P-256 and are randomized, and the guard generates a fresh random
+`approvalId`; regenerating therefore changes the approvalId, the event hashes/roots that depend on
+it, and all signature bytes. The committed fixture is a snapshot, not a deterministic byte-for-byte
+output.
 
 ## How to regenerate
 

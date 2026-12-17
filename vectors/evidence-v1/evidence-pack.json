@@ -2,12 +2,19 @@
   "evidenceVersion": 1,
   "evidenceId": "9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90",
   "supply": {
+    "attestationDigest": "f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b",
     "attestationVersion": 1,
-    "kind": "agent-supply.skill-audit",
+    "findings": [
+      {
+        "code": "ast-audit-clean",
+        "field": "",
+        "message": "AST policy matched declared permissions across 1 source file(s)",
+        "severity": "info"
+      }
+    ],
     "issuedAt": "2026-12-17T00:00:00.000Z",
+    "kind": "agent-supply.skill-audit",
     "skill": {
-      "name": "demo-skill",
-      "version": "0.1.0",
       "files": [
         {
           "path": "manifest.json",
@@ -17,23 +24,16 @@
           "path": "skill.py",
           "sha256": "e95452cb30f895aee44525b1022715f86f071f5b4150fc3035b5a4968a65a1ff"
         }
-      ]
+      ],
+      "name": "demo-skill",
+      "version": "0.1.0"
     },
-    "verdict": "pass",
     "summary": {
       "errors": 0,
-      "warnings": 0,
-      "info": 1
+      "info": 1,
+      "warnings": 0
     },
-    "findings": [
-      {
-        "severity": "info",
-        "code": "ast-audit-clean",
-        "message": "AST policy matched declared permissions across 1 source file(s)",
-        "field": ""
-      }
-    ],
-    "attestationDigest": "f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b"
+    "verdict": "pass"
   },
   "guard": {
     "audit": [
@@ -41,7 +41,7 @@
         "id": "evt-000001",
         "seq": 1,
         "prevHash": "0000000000000000000000000000000000000000000000000000000000000000",
-        "hash": "30b1c5f1f1c7ceae84fa1422bf33f6163766aa76fad79f77afc0efe74a497189",
+        "hash": "03a2d761048db791b903123b466a0f6ebd78b18b9a74c04ecba8b12e162391e4",
         "ts": 1797465600000,
         "type": "approval_requested",
         "actor": "agent-evidence-demo",
@@ -62,15 +62,15 @@
           "reason.manualApproval"
         ],
         "requestId": "req-evidence-approval",
-        "approvalId": "apr-9144480c-23b1-4e69-85f1-9307582b1d46",
+        "approvalId": "apr-4c28985c-5e06-41d4-9f43-633c17344bea",
         "fingerprint": "245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83",
         "evidenceId": "9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90"
       },
       {
         "id": "evt-000002",
         "seq": 2,
-        "prevHash": "30b1c5f1f1c7ceae84fa1422bf33f6163766aa76fad79f77afc0efe74a497189",
-        "hash": "0e5368b7bb3b39607802aa2641a86c874bfedaacc990a4c6f7ddafe7a241d9d1",
+        "prevHash": "03a2d761048db791b903123b466a0f6ebd78b18b9a74c04ecba8b12e162391e4",
+        "hash": "8b62ae71432bfa00f98028788bd267d54167ed837ff51b1903774dad071c98ac",
         "ts": 1797465605000,
         "type": "approval_approved",
         "actor": "human-approver-maya",
@@ -90,15 +90,15 @@
           "reason.irreversible",
           "reason.manualApproval"
         ],
-        "approvalId": "apr-9144480c-23b1-4e69-85f1-9307582b1d46",
+        "approvalId": "apr-4c28985c-5e06-41d4-9f43-633c17344bea",
         "approver": "human-approver-maya",
         "fingerprint": "245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83"
       },
       {
         "id": "evt-000003",
         "seq": 3,
-        "prevHash": "0e5368b7bb3b39607802aa2641a86c874bfedaacc990a4c6f7ddafe7a241d9d1",
-        "hash": "32ccc9eabdb61abde8392433c93a526205872418fd7d31d07691c2b8e9469347",
+        "prevHash": "8b62ae71432bfa00f98028788bd267d54167ed837ff51b1903774dad071c98ac",
+        "hash": "0ac5f97e6b125c49d7bda8db62372cba672dc552e6cacbfa612f8f8aee1b2f47",
         "ts": 1797465610000,
         "type": "executed",
         "actor": "agent-evidence-demo",
@@ -119,13 +119,13 @@
           "reason.manualApproval"
         ],
         "requestId": "req-evidence-approval",
-        "approvalId": "apr-9144480c-23b1-4e69-85f1-9307582b1d46",
+        "approvalId": "apr-4c28985c-5e06-41d4-9f43-633c17344bea",
         "approver": "human-approver-maya",
         "fingerprint": "245994f028e1c68dd5102a28099721227e01326cedbb20d10686fb610c3ceb83",
         "evidenceId": "9a5d9d8db31b034fcf90742180d284dbbb8ee1f41b784741471c9007e38cbf90"
       }
     ],
-    "root": "32ccc9eabdb61abde8392433c93a526205872418fd7d31d07691c2b8e9469347"
+    "root": "0ac5f97e6b125c49d7bda8db62372cba672dc552e6cacbfa612f8f8aee1b2f47"
   },
   "receipt": {
     "body": {
@@ -162,7 +162,7 @@
       "approval": {
         "payload": {
           "version": 1,
-          "approvalId": "apr-9144480c-23b1-4e69-85f1-9307582b1d46",
+          "approvalId": "apr-4c28985c-5e06-41d4-9f43-633c17344bea",
           "approver": {
             "id": "human-approver-maya",
             "keyId": "test-evidence-approver-key",
@@ -178,14 +178,14 @@
         },
         "signature": {
           "alg": "ES256",
-          "value": "NBHQvL2rO5renvAglDVoi7SH7VjRErCpZc7vhfSJh-MRU9ytDevndRDPIfHr88IO7hAf5_k1p5_9dVolnnPmng"
+          "value": "x2_yLnx7A_aNdT5v6OF-6rVWsnkfJdyYyANwlqBqy9ym-kXKccnJS7aZetbpPyRiNnz6gv-vGlCW9T72LRSZhw"
         }
       },
-      "auditAnchor": "32ccc9eabdb61abde8392433c93a526205872418fd7d31d07691c2b8e9469347"
+      "auditAnchor": "0ac5f97e6b125c49d7bda8db62372cba672dc552e6cacbfa612f8f8aee1b2f47"
     },
     "signature": {
       "alg": "ES256",
-      "value": "3HrY4B1fMu1igvPYh7Vs-smPx6Eb_XVarK5sjJZYoBqfbLWWYywHe4wgjAkQYeIfn4YGlQ54_jdrzDFwE0xOWA"
+      "value": "1-Ni7q82PQXBu350GUXWmoXKAiHtNsjUS6HYAahb3pAOU0HlncYKYcEKqdePcxvV_Wb1CAUqa6V9edF3ItNvVg"
     }
   }
 }
