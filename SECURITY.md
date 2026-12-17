@@ -51,9 +51,12 @@
   witness key(s) only; `witness.keyId`/`id`/`name` are labels. There is **no gossip transport,
   public transparency log, publication channel or key discovery**: delivering statements is the
   host's job and a host should pass exactly the statements it intends to count. A quorum is only
-  as strong as the pinned keys and their independence; duplicate signers (same keyId or witness
-  id) are rejected, and a colluding quorum or one compromised pinned key can produce a valid
-  signature on a fork. `findWitnessEquivocations` does not verify signatures (verify the listed
+  as strong as the pinned keys and their independence; distinctness is by pinned **key material**
+  (fingerprint) plus keyId/witness.id labels, so the same key pinned under two keyIds is one
+  signer and duplicate signers (same keyId, witness id or key material) are rejected. A
+  colluding quorum or one compromised pinned key can produce a valid signature on a fork.
+  Unknown option names are rejected (fail closed), so a typo'd option cannot silently disable an
+  expectation or freshness bound. `findWitnessEquivocations` does not verify signatures (verify the listed
   statements with pinned keys first, or a forged statement can manufacture a false equivocation).
   `verifyWitnessConsistency` requires a Merkle consistency proof for a larger tree size and does
   not verify signatures. Inclusion verification alone does not bind treeSize; witness statements
@@ -66,8 +69,12 @@
   expected action identity and enforce its own threshold; the quorum's declared threshold/payload
   are only as trustworthy as those checks. m-of-n is only as strong as key custody and
   independence; a colluding set of `threshold` keys can approve anything; collecting approvals is
-  not consensus and approvals can be withheld. Duplicate approver ids, keyIds and approvalIds are
-  rejected and never counted twice. `verifyReceiptWithApprovalQuorum` also requires any approval
+  not consensus and approvals can be withheld. Duplicate approver ids, keyIds, approvalIds and
+  **duplicate pinned key material** (the same JWK pinned under two keyIds = one signer) are
+  rejected and never counted twice; labels are checked separately from key material.
+  `createApprovalQuorum` refuses duplicate key material up front. Unknown option names are
+  rejected (fail closed: `quorum-invalid-options`), so a typo'd `started`/`expected*` option
+  cannot silently disable a check. `verifyReceiptWithApprovalQuorum` also requires any approval
   embedded in the receipt to be one of the quorum's approvals.
 - **RFC 3161 timestamp evidence (0.5+):** verified against a **pinned TSA public key only** (P-256
   EC SHA-256 or RSA PKCS#1 v1.5 SHA-256). **No X.509 certificate-chain, validity, name/key-usage,
@@ -80,7 +87,10 @@
   **digest** — verify the receipt separately. The DER/CMS parser is same-author and was not
   cross-checked with OpenSSL (not installed in the build environment); malformed DER is fuzzed
   only by the tests listed in `test/timestamp.test.ts`, not by a fuzzing harness. Malformed DER
-  returns issues from the verify APIs instead of throwing.
+  returns issues from the verify APIs instead of throwing. Unknown option names are rejected
+  (`timestamp-invalid-options`) before any check, so a typo'd `maxAge`/`expectedHash` option
+  cannot silently disable freshness or the imprint check; a malformed `evidence.receiptDigest`
+  skips the imprint comparison instead of reporting a spurious mismatch.
 - **Evidence Pack (0.5+):** `verifyEvidencePack` checks consistency under pinned keys of an
   **unsigned** agent-supply attestation, an **unauthenticated** omni-guard audit chain and an
   issuer-signed receipt. It proves consistency, not honesty: a host controlling the guard and the

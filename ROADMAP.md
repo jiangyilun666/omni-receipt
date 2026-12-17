@@ -27,7 +27,9 @@ not conformance suites and not a proposal that the track is settled. Anything no
   (does not verify signatures); `verifyWitnessConsistency` with a Merkle consistency proof.
   **No gossip transport, no public log, no key discovery; a quorum is only as strong as the
   pinned keys and a colluding quorum can fork.** No conformance vectors, no independent
-  implementation. Tests `test/witness.test.ts` (8), fixtures `vectors/proofs-v1/`.
+  implementation. Distinctness in `verifyWitnessQuorum` is by pinned key material (fingerprint)
+  plus labels; unknown option names are rejected. Tests `test/witness.test.ts` (9), fixtures
+  `vectors/proofs-v1/`.
 - **m-of-n approval quorums** (`src/approval-quorum.ts`, `schema/approval-quorum.schema.json`,
   SPEC §24): `approvalQuorumVersion: 1`, one `ApprovalAttestation` per signer plus a shared
   payload and threshold; `createApprovalQuorum`, `verifyApprovalQuorum` (pinned approver keys,
@@ -35,7 +37,9 @@ not conformance suites and not a proposal that the track is settled. Anything no
   `startedAt`, quorum threshold ≥ verifier threshold) and `verifyReceiptWithApprovalQuorum`
   (receipt + quorum + embedded-approval linkage). **This is an m-of-n multi-signature
   certificate, not a compact/single aggregated threshold signature (not FROST/BLS/MuSig); no
-  signer privacy, no DKG, no consensus.** Tests `test/approval-quorum.test.ts` (8), fixture
+  signer privacy, no DKG, no consensus.** Distinctness is by approver id/keyId/approvalId and
+  pinned key material; unknown option names are rejected. Tests `test/approval-quorum.test.ts`
+  (9), fixture
   `vectors/proofs-v1/quorum-2of3.json`.
 - **RFC 3161 timestamp anchoring** (`src/timestamp.ts` + `src/der.ts`,
   `schema/timestamp-evidence.schema.json`, SPEC §25): real DER `TimeStampReq` creation; strict
@@ -57,7 +61,7 @@ not conformance suites and not a proposal that the track is settled. Anything no
   provenance and the commits used). **Consistency under pinned keys, not proof of honesty; a host
   controlling guard and issuer key can fabricate a consistent pack.**
 - **CLI + docs + counts:** `witness sign|verify|quorum`, `approval-quorum create|verify`,
-  `timestamp request|evidence|verify`, `evidence verify`; schemas 6 → 10; tests 144 → 209;
+  `timestamp request|evidence|verify`, `evidence verify`; schemas 6 → 10; tests 144 → 211;
   additive fixtures `vectors/proofs-v1/` (23 files), `vectors/timestamp-v1/` (10 files),
   `vectors/evidence-v1/` (11 files); README/SPEC §23–§28/tools README/fixture READMEs updated.
   Package 0.5.0. Conformance suites and counts unchanged (80 + 50 = 130 cases).

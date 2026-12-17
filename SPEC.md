@@ -1617,6 +1617,10 @@ expectedTreeSize?, expectedRootHash?, now?, maxAgeMs? })` never throws and retur
 `{ ok, digest?, checks, errors }` with `checks: { structure, signature, keyId?, chainId?,
 treeSize?, rootHash?, freshness }` (expected-field checks are present only when supplied):
 
+0. options: any option key outside the documented set is rejected with
+   `witness-invalid-options` (path = the unknown key) before any check runs, so a typo such as
+   `expectedRoot` instead of `expectedRootHash` cannot silently disable a check. A non-object
+   `options` falls through to the missing-key error below.
 1. structure: `witnessVersion` 1, non-empty `chainId`, integer `treeSize >= 1`, 64-hex
    `rootHash`, canonical `issuedAt`, `witness.keyId` non-empty, optional `witness.id`/`name`
    strings, valid ES256 signature envelope.
@@ -1643,6 +1647,8 @@ pinned P-256 public JWK; `threshold` is an integer `>= 1`. It never throws and r
 `{ ok, threshold, count, witnessKeyIds, witnessIds, chainId?, treeSize?, rootHash?, checks:
 { statements, signatures, distinct, head, threshold }, errors }`.
 
+0. options: option keys outside the documented set are rejected with
+   `witness-quorum-invalid-options` (path = the unknown key) before any check runs.
 1. Every supplied entry must be a structurally valid witness statement; every statement must
    have a pinned key under its `witness.keyId` (an unpinned key is an error, not silently
    ignored) and must verify with that key, `now` and `maxAgeMs` (statement errors are reported
@@ -1652,10 +1658,15 @@ pinned P-256 public JWK; `threshold` is an integer `>= 1`. It never throws and r
    a verified statement that differs produces `witness-chain-id-mismatch`,
    `witness-tree-size-mismatch` or `witness-root-mismatch` and is not counted. `chainId`,
    `treeSize` and `rootHash` are present in the result only when every verified statement agreed.
-3. **Distinctness:** counted witnesses must have distinct `witness.keyId` values and distinct
-   `witness.id` labels (a statement without `id` is identified by its `keyId` only). A duplicate
-   signer produces `witness-quorum-duplicate-signer`, is not counted, and makes the quorum fail
-   rather than being silently dropped.
+3. **Distinctness:** counted witnesses must have distinct `witness.keyId` values, distinct
+   `witness.id` labels (a statement without `id` is identified by its `keyId` only) **and
+   distinct pinned key material**. Key material is identified by the P-256 key fingerprint
+   `keyIdFromPublicKeyJwk(pinnedJwk)` — SHA-256 of canonical `{crv, kty, x, y}` — so the same
+   public key pinned under two different `keyId` labels is **one signer**, never two. A duplicate
+   signer (by keyId, by witness.id or by key material) produces
+   `witness-quorum-duplicate-signer`, is not counted, and makes the quorum fail rather than being
+   silently dropped. Labels are checked separately from key material; a quorum therefore needs
+   `threshold` distinct keys, not merely `threshold` distinct labels.
 4. `checks.threshold` is true iff `count >= threshold`; otherwise
    `witness-quorum-threshold-not-met`. `count` is the number of distinct counted witnesses.
 
@@ -1743,7 +1754,8 @@ either `params` (fingerprinted with `paramsFingerprint`) or a 64-hex `paramsFing
 both; non-empty `signers`; integer `threshold` in `[1, signers.length]`; and per signer a
 non-empty `approver`, non-empty `approverKeyId`, P-256 private JWK (used only to sign), optional
 `approverName`/`note` strings, and optional `approvalId`, `approvedAt`, `expiresAt`. Approver ids,
-key ids and approval ids must be distinct within the quorum (`RangeError` otherwise). Each signer
+key ids, approval ids **and key material** must be distinct within the quorum (`RangeError`
+otherwise; the same private key under two `approverKeyId` labels is refused). Each signer
 gets one payload whose `actor`/`service`/`action`/`resource`/`paramsFingerprint` equal the shared
 payload; `approvedAt` defaults to the shared `approvedAt` or `now` (or the current clock) and
 `expiresAt` to the shared `expiresAt` or `approvedAt + 15 minutes`; `expiresAt` must be after
@@ -1756,6 +1768,9 @@ expectedAction?, expectedResource?, expectedParamsFingerprint?, now?, startedAt?
 and returns `{ ok, quorumThreshold?, threshold, count, approverIds, approverKeyIds, approvalIds,
 checks: { structure, approvals, timestamps, distinct, threshold, expected }, errors }`.
 
+0. options: option keys outside the documented set are rejected with `quorum-invalid-options`
+   (path = the unknown key) before any check runs, so a typo such as `started` instead of
+   `startedAt` cannot silently disable the execution-window check.
 1. Container shape: `approvalQuorumVersion` 1, integer `threshold >= 1`, non-empty
    `payload.actor`/`service`/`action`/`resource`, 64-hex `payload.paramsFingerprint`, `approvals`
    array. Options: integer `threshold >= 1`; `approverKeys` object; valid `now` (default current
@@ -1777,8 +1792,11 @@ checks: { structure, approvals, timestamps, distinct, threshold, expected }, err
    (`quorum-approval-expired-at-start`). Failed approvals are not counted.
 5. Distinctness, in input order among the remaining valid approvals: a repeated
    `payload.approver.id` (`quorum-duplicate-approver`), repeated `payload.approver.keyId`
-   (`quorum-duplicate-key`) or repeated `payload.approvalId` (`quorum-duplicate-approval-id`)
-   is an error and the later approval is not counted.
+   (`quorum-duplicate-key`), repeated `payload.approvalId` (`quorum-duplicate-approval-id`) or
+   **the same pinned key material under a different keyId** (also `quorum-duplicate-key`: key
+   material is identified by the P-256 key fingerprint `keyIdFromPublicKeyJwk(pinnedJwk)`) is an
+   error and the later approval is not counted. The same key pinned under two keyIds is one
+   signer, never two; labels are checked separately from key material.
 6. Threshold: `count >= quorum.threshold` and `count >= threshold` and
    `quorum.threshold >= threshold` set `checks.threshold`; `count < quorum.threshold` produces
    `quorum-threshold-not-met`. A quorum that declares a lower threshold than the verifier
@@ -1791,7 +1809,9 @@ threshold trusts the (unsigned) container; do not do that.
 `verifyReceiptWithApprovalQuorum(receipt, quorum, { issuerPublicKeyJwk, approverKeys, threshold,
 now?, expectedIssuerKeyId? })` never throws and returns `{ ok, receipt, quorum: result | null,
 checks: { receipt, quorum, linkage }, errors }` (combined issues carry `source: 'receipt' |
-'quorum' | 'linkage'`). It:
+'quorum' | 'linkage'`). Unknown option keys are rejected with `quorum-invalid-options`
+(`source: 'quorum'`, path = the unknown key); the receipt step is still reported, but the
+quorum step is not run and `quorum` is `null`. It:
 
 1. verifies the receipt with `verifyReceipt` (`requireApproval: false`); if the receipt embeds an
    approval, the pinned key for its `approver.keyId` is taken from `approverKeys` (a missing pin
@@ -1930,9 +1950,11 @@ only, minimal INTEGERs, DER ordering for `SET OF` signedAttrs, no trailing bytes
 
 `verifyTimestampToken(der, { tsaPublicKeyJwk, expectedHashedMessage? })` returns
 `{ ok, checks: { structure, signature, imprint? }, errors, tstInfo? }` (`imprint` is present only
-when `expectedHashedMessage` is supplied). `parseTimestampToken(der)` performs only the parsing
-and structural checks and throws `Error` on failure. Malformed DER never throws from the verify
-APIs; issues are returned.
+when `expectedHashedMessage` is supplied). Unknown option keys are rejected with
+`timestamp-invalid-options` (path = the unknown key) before the token is parsed, so a typo such
+as `expectedHash` cannot silently skip the imprint check. `parseTimestampToken(der)` performs
+only the parsing and structural checks and throws `Error` on failure. Malformed DER never throws
+from the verify APIs; issues are returned.
 
 ### 25.4 Evidence verification
 
@@ -1940,15 +1962,21 @@ APIs; issues are returned.
 and returns `{ ok, receiptDigest?, genTime?, serialNumber?, policy?, checks: { evidence, digest,
 token, signature, imprint, genTime, freshness }, errors }`:
 
-1. options: a usable pinned TSA public JWK (P-256 EC or RSA, no `d`) is required; `now` (default
-   current clock) and `maxAgeMs` (non-negative finite number when supplied) must be valid.
+0. options: option keys outside the documented set are rejected with
+   `timestamp-invalid-options` (path = the unknown key) before any check runs, so a typo such as
+   `maxAge` cannot silently disable freshness. A usable pinned TSA public JWK (P-256 EC or RSA,
+   no `d`) is required; `now` (default current clock) and `maxAgeMs` (non-negative finite number
+   when supplied) must be valid.
 2. evidence shape: `timestampVersion` 1, 64-hex `receiptDigest`, non-empty canonical standard
    base64 `token` `[evidence]`.
 3. `receipt` must be an object whose `receiptDigest(receipt)` can be computed; it must equal
    `evidence.receiptDigest` (`timestamp-receipt-digest-mismatch`).
 4. the token is parsed and verified as in §25.3 with `expectedHashedMessage =
    timestampImprint(evidence.receiptDigest)`; the token's `messageImprint` must equal that value
-   (`timestamp-imprint-mismatch`); token errors are reported as-is.
+   (`timestamp-imprint-mismatch`); token errors are reported as-is. When
+   `evidence.receiptDigest` is malformed the expected imprint is not computable: the imprint
+   check is skipped and `checks.imprint` stays false **without** a spurious
+   `timestamp-imprint-mismatch` (the evidence-shape error is reported instead).
 5. `genTime`: `genTime > now` is `timestamp-gen-time-in-future`; otherwise `genTime` passes. With
    `maxAgeMs`, `now - genTime > maxAgeMs` is `timestamp-too-old`; the boundary equality is
    accepted. `checks.freshness` is true only when `genTime <= now` and (when `maxAgeMs` is
@@ -2113,12 +2141,12 @@ the issuer key can produce a consistent, entirely fictional pack.
   `src/witness.ts` (`createWitnessStatement`, `verifyWitnessStatement`, `verifyWitnessQuorum`,
   `findWitnessEquivocations`, `verifyWitnessConsistency`, `validateWitnessStatement`,
   `witnessDigest`, `witnessSigningMessage`), `schema/witness-statement.schema.json`, unit tests
-  `test/merkle.test.ts` (7) and `test/witness.test.ts` (8), additive fixtures
+  `test/merkle.test.ts` (7) and `test/witness.test.ts` (9), additive fixtures
   `vectors/proofs-v1/` (23 files), CLI `witness sign|verify|quorum`.
 - **Added — approval quorums:** browser-safe `src/approval-quorum.ts`
   (`createApprovalQuorum`, `verifyApprovalQuorum`, `verifyReceiptWithApprovalQuorum`,
   `validateApprovalQuorum`), `schema/approval-quorum.schema.json`, unit tests
-  `test/approval-quorum.test.ts` (8), CLI `approval-quorum create|verify`. This is an m-of-n
+  `test/approval-quorum.test.ts` (9), CLI `approval-quorum create|verify`. This is an m-of-n
   multi-signature certificate, **not** a compact/aggregated threshold signature; no threshold
   scheme, DKG or aggregated signature is implemented.
 - **Added — RFC 3161 timestamps:** browser-safe `src/timestamp.ts` + DER helpers `src/der.ts`
@@ -2141,12 +2169,20 @@ the issuer key can produce a consistent, entirely fictional pack.
   4 tests). `test/anchor-vectors.test.ts` (4 tests) checks the additive fixtures and schemas.
 - **Schemas:** 6 -> **10** (`witness-statement.schema.json`, `approval-quorum.schema.json`,
   `timestamp-evidence.schema.json`, `evidence-pack.schema.json`); the existing six are unchanged.
-- **Tests/docs:** 144 -> **209 tests** (`node --test`); conformance suites and their counts
+- **Tests/docs:** 144 -> **211 tests** (`node --test`); conformance suites and their counts
   unchanged (80 + 50 = 130). New fixtures are additive fixture sets, **not** conformance suites,
   and are not cross-checked by the independent Node/OpenSSL path. README, SPEC, CHANGELOG,
   ROADMAP, `tools/README.md`, the new fixture READMEs and package metadata (`0.5.0`, keywords,
   description) updated; `test/portability.test.ts`, `test/schema.test.ts` and `test/cli.test.ts`
   assertions updated for the version, schema list and new fixture assets.
+- **Review hardening (post-review, pre-publish):** all six verify APIs reject unknown option
+  keys (fail closed with their existing invalid-options codes) and tests cover typo'd options;
+  witness- and approval-quorum distinctness counts **pinned key material** as well as labels (one
+  key pinned under two keyIds counts once and is rejected as a duplicate; `createApprovalQuorum`
+  refuses it up front); `verifyReceiptTimestamp` no longer emits a spurious
+  `timestamp-imprint-mismatch` when `evidence.receiptDigest` is malformed and no imprint is
+  computable. Test counts: `test/witness.test.ts` 9, `test/approval-quorum.test.ts` 9 (total
+  211).
 - **Not added:** a gossip transport, public transparency log, witness/publication service or
   key discovery; a compact/aggregated threshold signature (FROST/BLS/MuSig) or DKG; X.509
   certificate-chain/CRL/TSA-name validation or a TSA client; a public/qualified timestamp; an
