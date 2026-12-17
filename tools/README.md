@@ -13,6 +13,10 @@ reproducibility; they are not part of the runtime API.
 | `generate-checkpoint-vectors.ts` | Regenerate the committed checkpoint-v1 conformance vectors (checkpoints, chain-against-checkpoint cases, checkpoint issuance cases) with fixed test-only keys. Review the diff; signatures are randomized. |
 | `init-test-keys.ts` | One-off generator for the fixed test-only keys under `vectors/receipt-v1/keys/` (refuses to overwrite). |
 | `init-checkpoint-test-keys.ts` | One-off generator for the fixed test-only keys under `vectors/checkpoint-v1/keys/` (copies the receipt issuer/other test keys, generates the checkpoint signer keys; refuses to overwrite). |
+| `local-tsa.ts` | **TEST-ONLY local RFC 3161 TSA builder.** Signs a real DER TimeStampToken (CMS SignedData + TSTInfo) with a test P-256 key (ES256) or test RSA-2048 key (RS256), using the DER helpers in `src/der.ts` and WebCrypto. No certificate is issued or included, no policy is enforced, and it is **not** a timestamp authority. Used by `test/timestamp.test.ts` and the fixture generator; never exported from the library. |
+| `generate-proof-fixtures.ts` | Regenerate the additive Merkle / witness / approval-quorum fixtures in `vectors/proofs-v1/` (test-only witness and quorum approver keys; signatures randomized). |
+| `generate-timestamp-fixture.ts` | Regenerate the additive RFC 3161 fixtures in `vectors/timestamp-v1/` with the TEST-ONLY local TSA (test-only TSA keys, test-only issuer key from `vectors/receipt-v1/`). |
+| `generate-evidence-vector.ts` | Fixture-maintenance helper for `vectors/evidence-v1/` (unified Evidence Pack); see that directory's README for provenance and current fixture status. |
 
 ## Two implementation paths, two committed suites
 
@@ -80,3 +84,29 @@ pinned).
   adapter, not part of the format and not covered by conformance vectors. Read the caveats in
   the README ("Using Omni task exports") and SPEC §17 before using its output: Omni did not sign
   receipts or approvals at action/approval time.
+
+## Scope of the 0.5.0 artefacts (Merkle/witness, approval quorums, timestamps, evidence pack)
+
+- **Reference-only, no cross-stack evidence.** `src/merkle.ts`, `src/witness.ts`,
+  `src/approval-quorum.ts`, `src/timestamp.ts` + `src/der.ts`, `src/evidence-chain.ts` and
+  `src/guard-audit.ts` have unit tests, structural schemas and additive fixtures
+  (`vectors/proofs-v1/`, `vectors/timestamp-v1/`, `vectors/evidence-v1/`), but they are **not**
+  in the receipt-v1 or checkpoint-v1 conformance suites and are **not** implemented by the
+  independent Node/OpenSSL path. They are same-author code with no external audit.
+- **No transport, log, TSA client or PKI validation.** Witness statements/quorums have no gossip
+  or public log; trust is the pinned keys (a colluding quorum can fork). Approval quorums are
+  m-of-n **multi-signature** certificates, not compact/aggregated threshold signatures. Timestamp
+  evidence is verified against a pinned TSA key only — no X.509 chain, CRL, name or policy
+  validation, no public TSA contacted, and `genTime` is TSA-asserted. The Evidence Pack verifier
+  proves consistency under pinned keys of an unsigned supply attestation, an unauthenticated
+  guard chain and a signed receipt, not honesty.
+- **The test-only local TSA (`tools/local-tsa.ts`)** exists only to produce real DER/CMS
+  structures for tests and the committed fixture. It is not a timestamp authority, issues no
+  certificate, enforces no policy, and must never be used to make trust decisions. No OpenSSL
+  cross-check of the DER/CMS code was possible in the build environment (OpenSSL is not
+  installed); tests cross-check the token signatures independently with `node:crypto`.
+- **Fixtures are not conformance suites.** The additive fixture sets have no pass/fail case
+  manifest and no runner; `test/anchor-vectors.test.ts` and `test/evidence-chain.test.ts` check
+  them with the reference library and schemas only. Every key in
+  `vectors/proofs-v1/keys`, `vectors/timestamp-v1/tsa-keys` and `vectors/evidence-v1/keys` is
+  **TEST-ONLY** and labelled as such.

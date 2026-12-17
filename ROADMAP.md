@@ -3,10 +3,68 @@
 This is an honest backlog, not a promise or a release schedule. `omni-receipt` is a proposed
 primitive; the goal of 0.2 was to make the **rules** of the track concrete and checkable, 0.3
 added **evidence** (a second implementation path, signed chain checkpoints, an Omni export
-adapter), and 0.4 adds **lifecycle & anchoring conformance** (a checkpoint-v1 suite passed by
-both implementation paths, signed key-rotation statements, signed revocation lists, and
-CLI/anchoring integration) without claiming that the track is settled. Anything not listed under
+adapter), 0.4 added **lifecycle & anchoring conformance** (a checkpoint-v1 suite passed by both
+implementation paths, signed key-rotation statements, signed revocation lists, and CLI/anchoring
+integration), and 0.5 adds **evidence & anchoring artefacts** (Merkle roots with signed witness
+statements/quorums, m-of-n multi-signature approval quorums, RFC 3161 timestamp evidence, and a
+unified Evidence Pack verifier) — all separate artefacts with unit tests and additive fixtures,
+not conformance suites and not a proposal that the track is settled. Anything not listed under
 "Done" is not done; same-author work is not a third-party audit.
+
+## Done in 0.5.0 (2026-12-17)
+
+- **Merkle roots and proofs** (`src/merkle.ts`, SPEC §23): RFC 6962-style SHA-256 tree over
+  receipt body digests in seq order (`merkleRoot`, inclusion proof create/verify, consistency
+  proof create/verify, `receiptMerkleLeaves`, `chainMerkleRoot`). Tested against an independent
+  `node:crypto` implementation (all sizes up to 33 roots; all leaf/tree pairs up to 20/18),
+  known roots and tampering. **No gossip/log transport here**; inclusion verification alone does
+  not bind `treeSize`.
+- **Signed witness statements and quorums** (`src/witness.ts`, `schema/witness-statement.schema.json`,
+  SPEC §23): `witnessVersion: 1` statements signed with the `omni-receipt-v1:witness:` prefix;
+  `createWitnessStatement` over a contiguous chain; `verifyWitnessStatement` with a pinned key
+  and expected keyId/chainId/treeSize/rootHash/freshness; `verifyWitnessQuorum` requiring ≥
+  threshold distinct pinned witnesses (keyId and witness.id) on one head; `findWitnessEquivocations`
+  (does not verify signatures); `verifyWitnessConsistency` with a Merkle consistency proof.
+  **No gossip transport, no public log, no key discovery; a quorum is only as strong as the
+  pinned keys and a colluding quorum can fork.** No conformance vectors, no independent
+  implementation. Tests `test/witness.test.ts` (8), fixtures `vectors/proofs-v1/`.
+- **m-of-n approval quorums** (`src/approval-quorum.ts`, `schema/approval-quorum.schema.json`,
+  SPEC §24): `approvalQuorumVersion: 1`, one `ApprovalAttestation` per signer plus a shared
+  payload and threshold; `createApprovalQuorum`, `verifyApprovalQuorum` (pinned approver keys,
+  expected action fields, distinct approver/key/approvalId, per-approval windows and
+  `startedAt`, quorum threshold ≥ verifier threshold) and `verifyReceiptWithApprovalQuorum`
+  (receipt + quorum + embedded-approval linkage). **This is an m-of-n multi-signature
+  certificate, not a compact/single aggregated threshold signature (not FROST/BLS/MuSig); no
+  signer privacy, no DKG, no consensus.** Tests `test/approval-quorum.test.ts` (8), fixture
+  `vectors/proofs-v1/quorum-2of3.json`.
+- **RFC 3161 timestamp anchoring** (`src/timestamp.ts` + `src/der.ts`,
+  `schema/timestamp-evidence.schema.json`, SPEC §25): real DER `TimeStampReq` creation; strict
+  minimal DER/CMS SignedData + TSTInfo parsing and signature verification over WebCrypto
+  (ECDSA P-256 SHA-256 and RSA PKCS#1 v1.5 SHA-256); `timestampVersion: 1` evidence binding
+  `messageImprint = SHA-256(UTF-8(receiptDigest))`; `verifyReceiptTimestamp` with pinned TSA key,
+  `now` and `maxAgeMs`; malformed DER returns issues. Test-only local TSA `tools/local-tsa.ts`
+  and fixture `vectors/timestamp-v1/` (10 files, test-only keys); tests
+  `test/timestamp.test.ts` (9) including an independent `node:crypto` signature cross-check.
+  **No X.509 chain/CRL/name/policy validation, no public TSA contacted, `genTime` is
+  TSA-asserted, no OpenSSL cross-check, no production TSA interoperability evidence.**
+  Tests a no-signedAttrs token path too (accepted for verification; not RFC 3161 conformant).
+- **Unified Evidence Pack verifier** (`src/evidence-chain.ts`, `src/guard-audit.ts`,
+  `schema/evidence-pack.schema.json`, SPEC §26): `verifyEvidencePack` ties an unsigned
+  agent-supply attestation, an unauthenticated omni-guard audit chain and an issuer-signed
+  receipt together via the shared `evidenceId`; `computeEvidenceId`, `guardEventHash`,
+  `verifyGuardAuditChain`. Tests `test/evidence-chain.test.ts` (25); fixture
+  `vectors/evidence-v1/` (11 files; generated from the real sibling builders, see its README for
+  provenance and the commits used). **Consistency under pinned keys, not proof of honesty; a host
+  controlling guard and issuer key can fabricate a consistent pack.**
+- **CLI + docs + counts:** `witness sign|verify|quorum`, `approval-quorum create|verify`,
+  `timestamp request|evidence|verify`, `evidence verify`; schemas 6 → 10; tests 144 → 209;
+  additive fixtures `vectors/proofs-v1/` (23 files), `vectors/timestamp-v1/` (10 files),
+  `vectors/evidence-v1/` (11 files); README/SPEC §23–§28/tools README/fixture READMEs updated.
+  Package 0.5.0. Conformance suites and counts unchanged (80 + 50 = 130 cases).
+- **Not added in 0.5.0:** gossip transport/public log/transparency service, compact/aggregated
+  threshold signatures (FROST/BLS/MuSig/DKG), X.509 validation or a TSA client, public/qualified
+  timestamps, conformance vectors or an independent implementation for any 0.5.0 artefact, an
+  external audit, receipt/approval wire changes, or real pilots.
 
 ## Done in 0.4.0 (2026-12-16)
 
@@ -119,7 +177,10 @@ unless explicitly noted.
   independence. At least one clean-room implementation by a different author in another language
   (Python, Go, Rust, Java/Kotlin) that runs the committed suite and reports levels would be a
   meaningful validation of the spec. Status: not yet. The suite and runner adapter are ready for
-  it, and `tools/README.md` invites it.
+  it, and `tools/README.md` invites it. The 0.5.0 artefacts (Merkle/witness, approval quorum,
+  RFC 3161 timestamp evidence, Evidence Pack) are reference-only: same-author unit tests and
+  additive fixtures, no conformance vectors and no independent implementation; a non-`node:crypto`
+  DER/CMS implementation (or an OpenSSL cross-check) would be a useful next step.
 - **Independent security review.** The crypto construction (sign-the-digest-string, WebCrypto
   ES256, IEEE-P1363), canonicalization, parser robustness and CLI key handling have **not** been
   audited. A public review or funded audit is not arranged. Status: not yet.
@@ -158,15 +219,25 @@ unless explicitly noted.
 - **Transparency / anchoring.** 0.3.0 added **signed chain checkpoints** (`checkpointVersion: 1`,
   SPEC §16) and 0.4.0 adds a committed checkpoint conformance suite passed by both implementation
   paths: a trusted checkpoint (pinned signer key, trusted delivery channel) detects truncation
-  before its seq and forks at its seq. `auditAnchor` is still only a signed hash supplied by the
-  issuer. There is still **no transparency log, witness, timestamp authority, checkpoint
-  distribution/publication channel or audit-system recipe** defining what an anchor commits to or
-  how a third party checks it. A checkpoint signer can sign a fork; checkpoints prevent quiet
-  edits of a presented sequence only up to the checkpointed seq. Status: checkpoint primitive and
-  conformance suite added; transparency/witnessing remains an open design question.
-- **Trusted timestamps.** All times are issuer/approver assertions. `approvedAt <= startedAt <
-  expiresAt` is checked from the signed data, and `now` is the verifier's clock; clock skew and
-  backdating are policy concerns. No TSA/RFC 3161 or monotonic-clock binding. Status: not designed.
+  before its seq and forks at its seq. 0.5.0 adds **Merkle roots with signed witness statements
+  and witness quorums** (SPEC §23) plus **RFC 3161 timestamp evidence** (SPEC §25), so a chain head
+  can be attested by independently pinned witnesses and a receipt digest can be bound to a TSA
+  token. Still missing: a **gossip transport, public transparency log, publication/distribution
+  channel, witness discovery/onboarding or cross-witness gossip**, so witness statements must be
+  delivered by the host and a colluding quorum can fork; `verifyWitnessConsistency` needs a
+  consistency proof the host computes from receipts it fetched. `auditAnchor` is still only a
+  signed hash supplied by the issuer (the Evidence Pack verifier checks consistency with a guard
+  chain the host supplies). A checkpoint or witness signer can sign a fork; they prevent quiet
+  edits of a presented sequence only up to the signed seq. Status: primitives added; transport,
+  gossip and public logging remain open design questions.
+- **Trusted timestamps.** All times are issuer/approver assertions, except where a TSA token is
+  used. 0.5.0 adds **RFC 3161 timestamp evidence** verified against a **pinned TSA key** (no X.509
+  certificate-chain/validity/name/policy/CRL/OCSP validation, no public TSA contacted or
+  interoperability demonstrated, no TSA client). `genTime` is the TSA's signed assertion; a TSA
+  key holder can backdate it, and `now`/`maxAgeMs` only bound the assertion. Still missing: X.509
+  validation, a real-TSA interop test, long-term timestamp renewal, and any binding of
+  issuer/approver clock claims to external time. Status: pinned-key timestamp primitive added;
+  PKI validation and TSA interop remain open.
 - **Privacy-preserving fingerprints.** `paramsFingerprint` is a bare SHA-256: low-entropy
   parameters can be brute-forced, and there is no salted commitment that still lets a verifier
   check equality with approval/expected parameters. Redaction is the caller's job; display data
@@ -176,13 +247,24 @@ unless explicitly noted.
 - **Approval display binding.** What the human actually saw is not captured; `display` is issuer
   data and not part of what the approver signs. Adding a hash of an approval-UI preview is an
   open question (and competes with privacy).
-- **Multi-approver / threshold approvals.** One approval attestation per receipt in v1. Multiple
-  approvers, k-of-n thresholds, role separation and multi-issuer co-signing/delegation chains are
-  not supported. Status: open design question (likely v2 or a wrapper format).
+- **Multi-approver / threshold approvals.** One approval attestation per receipt in v1 (format
+  unchanged). 0.5.0 adds an **m-of-n multi-signature approval quorum** as a separate
+  `approvalQuorumVersion: 1` artefact (SPEC §24): one ordinary approval attestation per signer,
+  all signatures in the artefact, threshold enforced at verification, with
+  `verifyReceiptWithApprovalQuorum` linkage. Still missing: a **compact/single aggregated
+  threshold signature** (FROST/BLS/MuSig or similar; none is implemented), DKG/key generation,
+  signer privacy, role separation, multi-issuer co-signing/delegation chains, and conformance
+  vectors or an independent implementation for quorums. Status: multi-signature certificate
+  added; aggregated threshold schemes and receipt-embedded multi-approval remain open.
 - **Chain completeness and forks.** A chain proves continuity from an anchor/trusted head; the
   issuer can omit a tail, present a prefix or fork with the same `chainId`. Detection needs a
-  trusted head, external witnessing or independent receipts. Status: documented limitation, no
-  mechanism.
+  trusted head, external witnessing or independent receipts. 0.5.0 adds a **mechanism without
+  transport**: checkpoints (0.4), Merkle roots with signed witness statements (pinned witness
+  keys, quorum distinctness, equivocation detection, consistency proofs with a consistency-proof
+  requirement). It does not add gossip, a public log, witness discovery or a trusted head feed,
+  so the issuer can still withhold or fork unless the verifier has pinned witnesses/checkpoints
+  and receives their statements through a trusted channel. Status: documented limitation;
+  delivery/gossip remains open.
 
 ### Tooling, adoption and standardisation
 
@@ -194,10 +276,12 @@ unless explicitly noted.
   and the built-in replay guard is process-local by default. Status: helpers only.
 - **Reference CLI hardening.** `keygen` writes local PEM-free JWK files; it is not an HSM/keychain
   tool. The CLI's signing commands are the bulk-import `from-omni-task` adapter (0.3.0),
-  `checkpoint create`, `rotation create` and `revocation create` (0.4.0); general CLI commands for
-  issuing arbitrary receipts/approvals are intentionally not included yet (issuance cases cover
-  the library). They read private key files from disk and are not a hardened signing service. A
-  safe general issuing CLI with key-custody guidance is future work. Status: not yet.
+  `checkpoint create`, `rotation create` and `revocation create` (0.4.0), plus `witness sign` and
+  `approval-quorum create` (0.5.0); general CLI commands for issuing arbitrary receipts/approvals
+  are intentionally not included yet (issuance cases cover the library). They read private key
+  files from disk and are not a hardened signing service. `timestamp request|evidence|verify` and
+  `evidence verify` never sign and never use the network; there is no TSA client. A safe general
+  issuing CLI with key-custody guidance is future work. Status: not yet.
 - **Distribution.** npm publication (v0.3.0-preview or later), package signing/provenance and
   versioned schema/vector identifiers. Lead/publisher step; not done by this repository's 0.3
   work alone.
@@ -211,7 +295,8 @@ unless explicitly noted.
 2. At least two independent implementations (different authors, ideally different languages) pass
    the committed vectors at L1–L4 (and ideally the checkpoint-v1 suite), with public runners and
    reproducible results. (The same-author Node/OpenSSL path does **not** satisfy this criterion by
-   itself, and rotation/revocation have no committed vectors yet.)
+   itself, and rotation, revocation and the 0.5.0 artefacts have no committed conformance vectors
+   or independent implementation yet.)
 3. At least one independent security review of the crypto, canonicalization, verification and
    key-handling surfaces, with findings resolved or documented.
 4. A stable, versioned conformance suite and schemas; a clear freeze on suite semantics.

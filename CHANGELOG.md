@@ -3,6 +3,151 @@
 All notable changes to `omni-receipt` are recorded here. The format follows the spirit of
 Keep a Changelog; versions are semver. **Format version 1 is frozen** (see `GOVERNANCE.md`).
 
+## [0.5.0] — 2026-12-17
+
+Preview milestone: "evidence & anchoring" for the Agent Action Receipts track. **Wire
+compatibility: format version 1 is unchanged from 0.4.0, 0.3.0, 0.2.0 and 0.1.0.** Receipts,
+approval attestations, chains, bundles, checkpoints, rotation statements and revocation lists are
+unchanged; the committed receipt-v1 (80 cases) and checkpoint-v1 (50 cases) suites and their
+fixtures are untouched. Every 0.5.0 addition is a **separate, optional artefact** (`witnessVersion:
+1`, `approvalQuorumVersion: 1`, `timestampVersion: 1`, `evidenceVersion: 1`) plus CLI/export/doc
+integration. Still a proposed open primitive — not an adopted standard, not audited, no third-party
+implementation, no production deployment claimed; all new code is same-author work with
+reference-library unit tests and additive fixtures only (the independent Node/OpenSSL path does
+not cover the 0.5.0 artefacts).
+
+### Added
+
+- **Merkle roots and proofs** (`src/merkle.ts`): RFC 6962-style SHA-256 tree over receipt body
+  digests in seq order (leaf `0x00 || digest`, node `0x01 || left || right`, split at the largest
+  power of two < n, empty root SHA-256("")). Exports `merkleRoot`, `MERKLE_EMPTY_ROOT`,
+  `merkleInclusionProof`, `verifyMerkleInclusion` (with optional expected root),
+  `merkleConsistencyProof`, `verifyMerkleConsistency`, `receiptMerkleLeaves`,
+  `chainMerkleRoot`, `merkleLeafBytes`, `merkleHexToBytes`. Proof creation throws on invalid
+  input; verification returns `false` instead of throwing and handles the empty tree, equal sizes
+  and tampering. Tests (`test/merkle.test.ts`, 7) compare against an **independent**
+  `node:crypto` implementation of MTH/PATH/SUBPROOF for every tree size up to 33 (roots) and every
+  leaf/size pair up to 20/18 (proofs), plus hard-coded known roots and tampering cases. Note:
+  inclusion verification alone does not bind `treeSize`; witness statements sign `treeSize` and
+  `rootHash` together.
+- **Signed witness statements and witness quorums** (`src/witness.ts`): `witnessVersion: 1`
+  statement `{ witnessVersion, chainId, treeSize, rootHash, issuedAt, witness: { keyId, id?, name? },
+  signature }`, signed ES256 over `"omni-receipt-v1:witness:" + SHA-256(canonicalJson(body without
+  signature))`. `createWitnessStatement` validates a contiguous receipt chain from seq 1
+  (`chainId`, `seq` 1..n, `prevReceipt` links) and computes the root but does **not** verify receipt
+  signatures. `verifyWitnessStatement` pins the witness key and checks optional expected
+  keyId/chainId/treeSize/rootHash as well as freshness (`issuedAt <= now`, `maxAgeMs`;
+  future-dated statements rejected). `verifyWitnessQuorum` requires `>= threshold` **distinct**
+  pinned witnesses (dedupe by `keyId` and `witness.id`; duplicates are rejected, not counted twice)
+  on one chainId/treeSize/rootHash, failing closed on unpinned keys, invalid statements or
+  conflicting heads. `findWitnessEquivocations` reports the same `witness.keyId` signing different
+  roots for the same chainId+treeSize (it does not verify signatures; verify first).
+  `verifyWitnessConsistency` links older/newer statements, requiring a Merkle consistency proof
+  for a larger tree size. Tests (`test/witness.test.ts`, 8) cover creation, rejection of
+  non-contiguous chains, every tamper field, key pinning, quorum threshold/distinctness/head
+  conflicts, equivocation and consistency. **No gossip transport, no public log, no key
+  discovery; a quorum is only as strong as the pinned keys, and a colluding quorum can fork.**
+- **m-of-n approval quorums** (`src/approval-quorum.ts`, `approvalQuorumVersion: 1`):
+  `createApprovalQuorum` issues one ordinary ES256 `ApprovalAttestation` per signer (distinct
+  approver id/keyId/approvalId, `1 <= threshold <= signers.length`) sharing `actor`, `service`,
+  `action`, `resource` and `paramsFingerprint`. `verifyApprovalQuorum` pins approver keys by
+  keyId→JWK, checks every approval's signature/binding/window, expected action fields, distinct
+  approvers/keys/approvalIds, `approvedAt <= now < expiresAt` and (with `startedAt`)
+  `approvedAt <= startedAt < expiresAt`, requires both the quorum's declared threshold and the
+  verifier's threshold, and refuses a quorum that declares less than the verifier requires.
+  `verifyReceiptWithApprovalQuorum` verifies the receipt and the quorum separately, binds the
+  quorum to the receipt's actor/action/params at `outcome.startedAt`, and requires an embedded
+  approval (if any) to be one of the quorum's approvals. Tests
+  (`test/approval-quorum.test.ts`, 8) + `schema/approval-quorum.schema.json` + CLI
+  `approval-quorum create` / `verify`. **This is an m-of-n MULTI-SIGNATURE CERTIFICATE, not a
+  compact or single aggregated threshold signature (not FROST/BLS/MuSig/DKG): every signature
+  travels in `approvals[]`, the container is unsigned, and the threshold is enforced at
+  verification time. Never describe it as "one signature on chain".**
+- **RFC 3161 timestamp anchoring** (`src/timestamp.ts` + minimal DER helpers `src/der.ts`, no
+  node:* imports): real DER `TimeStampReq` creation (`createTimestampRequest`,
+  `createReceiptTimestampRequest`) and strict minimal DER/CMS SignedData parsing
+  (`parseTimestampToken`, `verifyTimestampToken`) over WebCrypto with a pinned **P-256 EC
+  (ecdsa-with-SHA256)** or **RSA PKCS#1 v1.5 SHA-256** TSA key. Checks ContentInfo
+  `id-signedData`, `eContentType id-ct-TSTInfo`, SignedData version 3, one SignerInfo,
+  TSTInfo version 1, messageImprint (SHA-256, 32 bytes), positive serialNumber, GeneralizedTime
+  `genTime`, signedAttrs `messageDigest == SHA-256(eContent)` and `contentType == id-ct-TSTInfo`,
+  and the signature over the DER `SET OF` signedAttrs (tag `0x31`) or over eContent when
+  signedAttrs are absent (no-signedAttrs tokens are accepted but are not RFC 3161 conformant).
+  Timestamp evidence `{ timestampVersion: 1, receiptDigest, token }` with
+  `createTimestampEvidence` and `verifyReceiptTimestamp`: the token's message imprint must equal
+  `timestampImprint(receiptDigest) = SHA-256(UTF-8(receiptDigest))`;
+  `evidence.receiptDigest` must equal `receiptDigest(receipt)`; `genTime <= now` and, with
+  `maxAgeMs`, `now - genTime <= maxAgeMs`. Malformed DER never throws from verify APIs and is
+  tested with truncations, trailing bytes, wrong OIDs/content types, tampered TSTInfo,
+  signedAttrs, signature and wrong keys. A **TEST-ONLY local TSA** (`tools/local-tsa.ts`, P-256
+  and RSA-2048 test keys; no certificate issued/included) generates the committed fixture in
+  `vectors/timestamp-v1/` (10 files, test-only keys) via
+  `tools/generate-timestamp-fixture.ts`; tests (`test/timestamp.test.ts`, 9) also cross-check the
+  token signatures independently with `node:crypto`. **Trust is the pinned TSA key only: no X.509
+  chain/validity/name/policy/CRL/OCSP validation, no public TSA was contacted, `genTime` is
+  TSA-asserted, the fixture TSA is test-only, and the DER code was not cross-checked with OpenSSL.**
+- **Unified Evidence Pack verifier** (`src/evidence-chain.ts`, `src/guard-audit.ts`,
+  `evidenceVersion: 1`): `verifyEvidencePack` verifies the three-repo evidence chain
+  (agent-supply's unsigned supply attestation, omni-guard's unauthenticated hash-chained audit
+  log, omni-receipt's issuer-signed receipt anchored at the guard root) against pinned keys:
+  supply digest/verdict, shared
+  `evidenceId = sha256Hex(canonicalJson({ action, paramsFingerprint, supplyDigest }))`, guard
+  audit chain/root (including the optional `evidenceId` event field), the matching
+  executed/success guard event, the receipt and its approval link, and
+  `receipt.auditAnchor === guard.root`. `computeEvidenceId`, `guardEventHash`,
+  `verifyGuardAuditChain` are exported; `schema/evidence-pack.schema.json`;
+  `test/evidence-chain.test.ts` (25); `vectors/evidence-v1/` (11 files; test-only keys, see its
+  README for provenance and fixture status); CLI `evidence verify`. **A verified pack is
+  consistency under the pinned keys and verifier rules, not proof that the supply audit or guard
+  were honest.**
+- **CLI:** `witness sign|verify|quorum`, `approval-quorum create|verify`, `timestamp
+  request|evidence|verify` and `evidence verify` (SPEC §27); `--help` and per-command help
+  updated. Private key files are read locally and never printed; public-key positions reject
+  private material; no command uses the network. End-to-end CLI tests in
+  `test/cli-anchoring.test.ts` (4).
+- **Schemas:** `schema/witness-statement.schema.json`, `schema/approval-quorum.schema.json`
+  (references `approval-attestation.schema.json`), `schema/timestamp-evidence.schema.json`,
+  `schema/evidence-pack.schema.json`; schema count **6 → 10**.
+- **Fixtures (additive, NOT conformance suites):** `vectors/proofs-v1/` (23 files: 4-receipt
+  chain, fork, Merkle roots/proofs, three witness statements, prefix/fork statements, 2-of-3
+  approval quorum, six test-only key pairs) generated by `tools/generate-proof-fixtures.ts`;
+  `vectors/timestamp-v1/` (10 files) generated by `tools/generate-timestamp-fixture.ts`;
+  `vectors/evidence-v1/` (11 files). Checked by `test/anchor-vectors.test.ts` (4) and the
+  evidence tests; conformance totals stay **80 receipt-v1 + 50 checkpoint-v1 = 130 cases**.
+- **Tests:** 144 → **209** (`node --test`, all pass on Node v24.21.0).
+
+### Changed
+
+- Package version `0.5.0`; description and keywords updated (`merkle`, `witness`, `timestamp`,
+  `rfc3161`, `approval-quorum`, `multi-signature`, `evidence-pack`, ...). Zero runtime
+  dependencies; still WebCrypto-only library modules (portability test enforces no `node:*`/Buffer
+  in `src/`, with `src/cli.ts` the only Node-only entry point).
+- `src/index.ts` re-exports the new modules (Merkle/witness, approval quorum, timestamp/base64,
+  evidence pack, guard-audit); `src/cli.ts` imports them. `src/der.ts` is a new library module
+  used by `src/timestamp.ts`; it is not re-exported from the package root.
+- `test/portability.test.ts`, `test/schema.test.ts` (exact schema list) and `test/cli.test.ts`
+  (version) updated for 0.5.0; the `test/schema.test.ts` list now includes all 10 schemas.
+- Docs: README (0.5.0 milestone rows, four new sections, CLI/API tables, honest limits),
+  SPEC (§23–§28 plus scope/status updates), ROADMAP, `tools/README.md`, new fixture READMEs.
+
+### Known limitations / not done (see `ROADMAP.md`)
+
+- **No gossip/public log/witness transport**: witness statements must be delivered by the host;
+  a colluding quorum can fork; freshness of statements is verifier policy.
+- **Approval quorum is multi-signature, not a threshold signature**: no FROST/BLS/MuSig/DKG, no
+  signer privacy, no consensus; m-of-n is only as strong as key custody/independence.
+- **Timestamps**: pinned TSA key only; no X.509 chain/CRL/name/policy validation; no public TSA
+  contacted; fixture TSA is test-only; `genTime` is TSA-asserted; no OpenSSL cross-check; no
+  interop evidence with real TSAs.
+- **Evidence Pack**: supply attestation unsigned, guard chain unauthenticated; consistency, not
+  truth; a host controlling guard + issuer key can fabricate a consistent pack. The committed
+  fixture in `vectors/evidence-v1/` is generated from the real sibling builders
+  (`tools/generate-evidence-vector.ts`); see its README for provenance and the commits used.
+- **No independent implementation, conformance vectors or third-party audit for the 0.5.0
+  artefacts**; the independent Node/OpenSSL path still covers receipt-v1 and checkpoint-v1 only.
+- Still no general CLI for issuing arbitrary receipts/approvals, no proof that the DER parser is
+  complete for all real-world TSA tokens, and no real pilots.
+
 ## [0.4.0] — 2026-12-16
 
 Preview milestone: "lifecycle & anchoring conformance" for the Agent Action Receipts track.

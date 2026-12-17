@@ -28,15 +28,21 @@ deliberately modest about what this project is and is not.
   clean-room implementation or audit. A shared misreading of the spec would not be caught. The
   authors are not the authority on what is correct: `SPEC.md` and the committed test vectors are.
   Third-party implementations, independent security review, an external audit and transparency
-  logs are still missing (see `ROADMAP.md`).
-- **Version 0.4.0 is an unaudited preview.** The format version is 1; the package version is
-  0.4.0. API details may still change before 1.0, but breaking changes to the v1 wire format are
+  logs are still missing (see `ROADMAP.md`). Since 0.5.0 the independent path still covers only
+  receipt-v1 and checkpoint-v1: the Merkle/witness, approval-quorum, RFC 3161 timestamp and
+  Evidence Pack surfaces are reference-only (unit tests, structural schemas and additive fixtures;
+  no conformance vectors).
+- **Version 0.5.0 is an unaudited preview.** The format version is 1; the package version is
+  0.5.0. API details may still change before 1.0, but breaking changes to the v1 wire format are
   handled by the versioning policy below, not by silently editing v1. Checkpoints
   (`checkpointVersion: 1`), key-rotation statements (`rotationVersion: 1`), revocation lists
-  (`revocationVersion: 1`) and the Omni task-export bridge are separate artefacts/adapter, not
-  part of the frozen v1 receipt wire format; the bridge is non-normative and has no conformance
-  vectors. Rotation and revocation have no conformance vectors in 0.4.0 (unit tests + schemas
-  only), and the independent implementation covers receipt-v1 and checkpoint-v1 only.
+  (`revocationVersion: 1`), witness statements (`witnessVersion: 1`), approval quorums
+  (`approvalQuorumVersion: 1`), timestamp evidence (`timestampVersion: 1`), Evidence Packs
+  (`evidenceVersion: 1`) and the Omni task-export bridge are separate artefacts/adapter, not part
+  of the frozen v1 receipt wire format; the bridge is non-normative and has no conformance
+  vectors. Rotation, revocation and the 0.5.0 artefacts have no conformance vectors in 0.5.0
+  (unit tests + schemas + additive fixtures only), and the independent implementation covers
+  receipt-v1 and checkpoint-v1 only.
 
 ## Versioning
 
@@ -50,6 +56,10 @@ There are four version numbers. They move independently:
 | **Checkpoint version** (`checkpointVersion: 1`) | checkpoint artefacts; `schema/chain-checkpoint.schema.json`; `vectors/checkpoint-v1/manifest.json` | Breaking changes to the optional signed chain-checkpoint surface. It is not embedded in receipts and does not change format v1; a checkpoint-format change would use a new `checkpointVersion`, its own signing prefix, a new vectors directory/suite or suite version, and updated adapters. |
 | **Rotation version** (`rotationVersion: 1`) | rotation statements; `schema/key-rotation.schema.json` | Breaking changes to the separate signed key-rotation surface. A rotation-format change would use a new `rotationVersion`, signing prefix and schema; receipts are unaffected. No conformance vectors exist yet. |
 | **Revocation version** (`revocationVersion: 1`) | revocation lists; `schema/revocation-list.schema.json` | Breaking changes to the separate signed revocation-list surface. A revocation-format change would use a new `revocationVersion`, signing prefix and schema; receipts are unaffected. No conformance vectors exist yet. |
+| **Witness version** (`witnessVersion: 1`) | witness statements; `schema/witness-statement.schema.json` | Breaking changes to the separate signed witness-statement surface (prefix `omni-receipt-v1:witness:`, digest over the statement body without `signature`). A change would use a new `witnessVersion`, prefix and schema; receipts are unaffected. Merkle proof field shapes are versioned with this surface. No conformance vectors exist yet; fixtures in `vectors/proofs-v1/` are additive, not a suite. |
+| **Approval quorum version** (`approvalQuorumVersion: 1`) | approval quorums; `schema/approval-quorum.schema.json` | Breaking changes to the m-of-n multi-signature container. A change would use a new `approvalQuorumVersion` and schema; the embedded approvals keep the format-v1 approval payload and prefix. No conformance vectors exist yet. |
+| **Timestamp version** (`timestampVersion: 1`) | timestamp evidence; `schema/timestamp-evidence.schema.json` | Breaking changes to the receipt-digest → TSA-token binding (including the `SHA-256(UTF-8(receiptDigest))` imprint rule). A change would use a new `timestampVersion` and schema; receipts are unaffected. No conformance vectors exist yet; fixtures in `vectors/timestamp-v1/` are additive, not a suite. |
+| **Evidence version** (`evidenceVersion: 1`) | Evidence Packs; `schema/evidence-pack.schema.json` | Breaking changes to the unified evidence-pack container or its check semantics. A change would use a new `evidenceVersion`. The embedded supply attestation (`attestationVersion: 1`) and guard audit event hashing are defined across the sibling repositories; see SPEC §26. No conformance vectors exist yet; fixtures in `vectors/evidence-v1/` are additive, not a suite. |
 | **Omni bridge** | `src/omni-task.ts` | Unversioned non-normative adapter; not part of format v1 and not covered by conformance vectors. |
 | **Schema version** (draft 2020-12, format-versioned files) | `schema/*.schema.json` | The schemas describe v1 structure. They are tooling aids, not the normative validator. |
 
@@ -99,14 +109,20 @@ checkpoints** (`checkpointVersion: 1`, a separate artefact with its own message 
 codes) and the **independent Node/OpenSSL conformance implementation** and **Omni task-export
 bridge** (tooling, not wire format), and (0.4.0) the **checkpoint-v1 conformance suite**, **signed
 key-rotation statements** (`rotationVersion: 1`), **signed revocation lists**
-(`revocationVersion: 1`) and the **lifecycle/anchoring CLI integration** (separate artefacts with
-their own message prefixes and error codes; tooling for the suite/CLI). The receipt error
+(`revocationVersion: 1`) and the **lifecycle/anchoring CLI integration**, and (0.5.0) **Merkle
+roots with signed witness statements/quorums** (`witnessVersion: 1`, prefix
+`omni-receipt-v1:witness:`), **m-of-n multi-signature approval quorums**
+(`approvalQuorumVersion: 1`), **RFC 3161 timestamp evidence** (`timestampVersion: 1`) and the
+**Unified Evidence Pack verifier** (`evidenceVersion: 1`) — all separate artefacts with their own
+message prefixes/error codes and additive fixtures, not receipt wire changes. The receipt error
 vocabulary in SPEC §6.3 is closed for the receipt verifier; bundle, checkpoint, rotation,
-revocation and replay/freshness helpers use their own documented codes so that the receipt
-vocabulary does not grow silently. Passing the receipt-v1 vectors does not cover the checkpoint
-surface, rotation or revocation; passing checkpoint-v1 does not cover rotation or revocation.
-Rotation and revocation currently have unit tests + schemas only, no committed vectors and no
-independent implementation.
+revocation, witness, quorum, timestamp, evidence and replay/freshness helpers use their own
+documented codes so that the receipt vocabulary does not grow silently. Passing the receipt-v1
+vectors does not cover the checkpoint surface, rotation, revocation or any 0.5.0 artefact;
+passing checkpoint-v1 does not cover rotation, revocation or any 0.5.0 artefact. Rotation,
+revocation and the 0.5.0 artefacts currently have unit tests + schemas (+ additive fixtures for
+witness/Merkle, approval quorum, timestamps and Evidence Packs) only, no committed conformance
+vectors and no independent implementation.
 
 ### Deprecation
 
@@ -166,7 +182,9 @@ Levels L1–L5 apply to the **receipt-v1** suite only; the **checkpoint-v1** sui
 (`omni-receipt-checkpoint-conformance` 1.0.0, 50 cases) is untagged and has no levels yet —
 "passes Omni Receipt checkpoint-v1 test vectors" means all 50 cases passed under its documented
 pass criteria. The two claims are independent: receipt-v1 does not cover checkpoints, and
-checkpoint-v1 does not cover receipts. Neither suite covers key rotation or revocation in 0.4.0.
+checkpoint-v1 does not cover receipts. Neither suite covers key rotation, revocation or any
+0.5.0 artefact (Merkle/witness, approval quorum, timestamps, Evidence Pack) in 0.5.0; the 0.5.0
+fixture directories are additive fixtures with no pass/fail case manifest and no runner.
 
 What the levels do **not** mean: they do not cover key management, replay/freshness policy,
 storage, revocation, rotation, discovery, privacy, side channels, resource limits, or the truth of
@@ -188,8 +206,9 @@ An independent implementation can self-certify without contacting this project:
    `node src/cli.ts conformance` runs both suites with the reference WebCrypto library and
    `node src/cli.ts conformance --implementation openssl` runs both through the independent
    Node/OpenSSL verifier in `tools/openssl-verifier.ts` (see `--suite receipt-v1|checkpoint-v1`);
-   both are same-author. Rotation and revocation have no committed vectors in 0.4.0, so no
-   conformance claim can be made about them. Third-party results should name the implementation,
+   both are same-author. Rotation, revocation and the 0.5.0 artefacts have no committed
+   conformance vectors in 0.5.0, so no conformance claim can be made about them. Third-party
+   results should name the implementation,
    language, author/organisation and adapter.
 3. Publish the runner/adaptor so others can reproduce the result, and report your implementation
    in an issue/PR if you want it listed. Listing is informational, not an endorsement or audit.

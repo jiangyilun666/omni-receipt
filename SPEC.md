@@ -1,7 +1,7 @@
-# omni-receipt — specification (v0.4, format version 1)
+# omni-receipt — specification (v0.5, format version 1)
 
-Status: **proposed open format, package version 0.4, format version 1**. This document is
-normative for `omni-receipt` 0.4.x; the test suite and the committed conformance vectors check the
+Status: **proposed open format, package version 0.5, format version 1**. This document is
+normative for `omni-receipt` 0.5.x; the test suite and the committed conformance vectors check the
 behaviour described here. It is not an IETF/ISO/W3C standard, has not been through independent
 security review, and no adoption is claimed. The key words MUST, MUST NOT, SHOULD and MAY are used
 in the usual requirements sense.
@@ -15,8 +15,12 @@ evidence, not a third-party audit), signed chain checkpoints (a separate `checkp
 artefact), a checkpoint schema, and a non-normative Omni task-export bridge. The 0.4 additions are
 separate artefacts and conformance/tooling: a checkpoint-v1 conformance suite (both
 implementations pass it), signed key-rotation statements (`rotationVersion: 1`), signed
-revocation lists (`revocationVersion: 1`), their schemas, and CLI/anchoring integration. See §15
-(0.2), §18 (0.3) and §22 (0.4) for the change lists.
+revocation lists (`revocationVersion: 1`), their schemas, and CLI/anchoring integration. The 0.5
+additions are separate artefacts and tooling: Merkle roots with signed witness statements/quorums
+(§23), m-of-n **multi-signature** approval quorums (§24), RFC 3161 timestamp anchoring (§25), a
+unified Evidence Pack verifier (§26), and their CLI integration (§27). None of them is a compact
+or aggregated threshold signature, a transparency log, a public timestamp authority or a
+certificate authority. See §15 (0.2), §18 (0.3), §22 (0.4) and §28 (0.5) for the change lists.
 
 ## 1. Scope and status
 
@@ -48,6 +52,20 @@ This specification defines:
     revoked receipt/approval ids and keys. Optional; not an online status service.
 13. **Lifecycle and anchoring CLI integration** (§21): checkpoint/rotation/revocation commands and
     `--checkpoint` support on `verify-chain` / `verify-bundle`.
+14. **Merkle tree and signed witness statements** (§23): a separate `witnessVersion: 1` artefact
+    in which a witness key attests to a receipt chain's Merkle root at a tree size, witness
+    quorums, equivocation detection and consistency checks. Optional; no gossip or public log.
+15. **m-of-n approval quorums** (§24): a separate `approvalQuorumVersion: 1` **multi-signature**
+    certificate carrying one approval attestation per signer and a threshold. Not an aggregated
+    threshold signature.
+16. **RFC 3161 timestamp anchoring** (§25): a separate `timestampVersion: 1` evidence artefact
+    binding a receipt digest to a DER `TimeStampToken` verified against a pinned TSA key. No
+    X.509 chain validation; no public TSA contacted.
+17. **Unified Evidence Pack** (§26): an `evidenceVersion: 1` container tying together an
+    agent-supply supply attestation, an omni-guard audit chain and an issuer-signed receipt, with
+    a consistency verifier. Consistency under pinned keys, not proof of honesty.
+18. **0.5 CLI integration** (§27): `witness`, `approval-quorum`, `timestamp` and `evidence`
+    commands.
 
 Version 1 fixes the algorithms to SHA-256 and ECDSA P-256 with SHA-256 (JWA `ES256`). There is
 no algorithm negotiation or agility in v1; a verifier that sees another `alg`, another body
@@ -57,7 +75,10 @@ version and a new signing prefix (`GOVERNANCE.md`).
 Out of scope (§13): policy decisions, identity/KYC, key discovery, transparency logs, trusted
 timestamping, storage, transport, encryption, sandboxing, and any network interaction. Revocation
 status and rotation exist only as the separate signed artefacts of §19/§20 — not as an online
-protocol, registry or automated lifecycle.
+protocol, registry or automated lifecycle. The 0.5 Merkle/witness/timestamp/evidence artefacts do
+not add a gossip transport, public log, TSA client, X.509 validation or certification authority;
+timestamp evidence only checks a token against a pinned TSA key, and witness quorums only count
+signatures by pinned keys.
 
 ## 2. Conventions
 
@@ -1540,3 +1561,594 @@ README CLI reference and `omni-receipt --help` are authoritative for flags.
   online status/OCSP-like lookup or key discovery, rotation/revocation conformance vectors or an
   independent rotation/revocation implementation, receipt/approval wire changes, general receipt
   issuing CLI commands, multi-approver/threshold approvals, or real pilots.
+
+## 23. Merkle accumulator and signed witness statements (witnessVersion 1)
+
+Separate, optional artefacts. Receipts, approvals, chains, bundles, checkpoints, rotation
+statements and revocation lists are unchanged.
+
+### 23.1 Tree and proofs
+
+The tree is the RFC 6962 §2.1 SHA-256 construction over leaf DATA, in order:
+
+- `MTH([]) = SHA-256("")` (`MERKLE_EMPTY_ROOT = e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`);
+- `MTH([d]) = SHA-256(0x00 || d)`;
+- `MTH(D[0:n]) = SHA-256(0x01 || MTH(D[0:k]) || MTH(D[k:n]))` for n > 1, where k is the largest power of two strictly smaller than n.
+
+A leaf is a `Uint8Array` (hashed as-is) or a 64-character lowercase hex string (decoded to 32 bytes
+first, so a string leaf is the digest, not its ASCII). For a receipt chain the leaves are the
+receipt body digests `receiptBodyDigest(body)` in seq order (`receiptMerkleLeaves`); an element
+with object `body` and `signature` members is treated as a receipt and hashed by its body,
+otherwise the element itself is hashed as a body (the same convention as `receiptDigest`).
+`chainMerkleRoot(receipts) = merkleRoot(receiptMerkleLeaves(receipts))`.
+
+- **Inclusion proof** `merkleInclusionProof(leaves, leafIndex)` returns `{ leafIndex, treeSize, rootHash, auditPath }` built with the RFC 6962 PATH construction (sibling subtree hashes from the leaf upward, each 64-hex). `verifyMerkleInclusion(leaf, proof, expectedRoot?)` recomputes the root from the leaf hash and audit path (fn/sn walk), checks `proof.rootHash` and, when supplied, `expectedRoot`, and returns false for malformed input without throwing. **Note:** inclusion verification alone does not cryptographically bind `treeSize` (for some tree shapes the same root can be re-read under a different size); this is why witness statements sign `treeSize` and `rootHash` together.
+- **Consistency proof** `merkleConsistencyProof(leaves, oldSize)` with `1 <= oldSize <= leaves.length` returns `{ oldSize, newSize, oldRoot, newRoot, proof }` built with the RFC 6962 `SUBPROOF` recursion: `SUBPROOF(m, D[m], true) = {}`, `SUBPROOF(m, D[m], false) = { MTH(D[m]) }`; for `m < n` with `k` the largest power of two `< n`: if `m <= k`, `SUBPROOF(m, D[0:k], b) : MTH(D[k:n])`; else `MTH(D[0:k]) : SUBPROOF(m-k, D[k:n], false)`. `verifyMerkleConsistency(oldSize, newSize, oldRoot, newRoot, proof)` verifies the recursion, returning false (never throwing) for malformed input. `oldSize === newSize` requires an empty proof and equal roots; `oldSize === 0` is consistent only with the empty root and an empty proof; `oldSize > newSize` fails. An old root and a new root from different trees at the same sizes do not verify.
+
+### 23.2 Witness statement
+
+```
+{
+  witnessVersion: 1,
+  chainId,        // non-empty string
+  treeSize,       // positive integer: number of receipts from seq 1 covered
+  rootHash,       // 64-hex chain Merkle root at treeSize
+  issuedAt,       // canonical UTC timestamp
+  witness: { keyId, id?, name? },
+  signature: { alg: 'ES256', value }
+}
+```
+
+`witnessDigest` is SHA-256 hex of canonical JSON of every member except `signature`; the signed
+message is the UTF-8 string `"omni-receipt-v1:witness:" + witnessDigest` (ES256). Additional
+members are allowed and are covered by the signature. `witness.keyId`, `id` and `name` are labels,
+not trust anchors.
+
+`createWitnessStatement({ receipts, privateKeyJwk, witness, issuedAt?, now? })` requires a
+non-empty contiguous chain starting at seq 1: every receipt body must carry a `chain` object with
+non-empty `chainId` and integer `seq`; all must share the chain id; `seq` must equal the 1-based
+position; `prevReceipt` must be null for seq 1 and the previous body digest otherwise. It computes
+`treeSize = receipts.length`, `rootHash = merkleRoot(leaves)`, sets `issuedAt` (default `now` or
+the current clock), and signs. Errors throw `TypeError`/`RangeError`. **It does not verify receipt
+signatures**; a witness expected to check them must run `verifyReceiptChain` first.
+
+`verifyWitnessStatement(statement, { witnessPublicKeyJwk, expectedKeyId?, expectedChainId?,
+expectedTreeSize?, expectedRootHash?, now?, maxAgeMs? })` never throws and returns
+`{ ok, digest?, checks, errors }` with `checks: { structure, signature, keyId?, chainId?,
+treeSize?, rootHash?, freshness }` (expected-field checks are present only when supplied):
+
+1. structure: `witnessVersion` 1, non-empty `chainId`, integer `treeSize >= 1`, 64-hex
+   `rootHash`, canonical `issuedAt`, `witness.keyId` non-empty, optional `witness.id`/`name`
+   strings, valid ES256 signature envelope.
+2. optional `expectedKeyId` label check (`witness-key-id-mismatch`); a pinned P-256 public JWK
+   (no `d`) is required (`witness-key-missing`, `witness-key-invalid`).
+3. ES256 signature over the witness signing message with the pinned key
+   (`witness-signature-invalid`).
+4. optional `expectedChainId`, `expectedTreeSize`, `expectedRootHash` checks
+   (`witness-chain-id-mismatch`, `witness-tree-size-mismatch`, `witness-root-mismatch`).
+5. freshness: `now` defaults to the current clock; `issuedAt > now` is
+   `witness-issued-in-future`; otherwise, when `maxAgeMs` is supplied (non-negative finite
+   number), `now - issuedAt > maxAgeMs` is `witness-stale`; the boundary `now - issuedAt ==
+   maxAgeMs` is accepted. Invalid `now`/`maxAgeMs` is `witness-invalid-options`.
+
+`ok` is true iff `errors` is empty. The statement alone says nothing about whether the
+`rootHash` equals the root of receipts the verifier holds: compare it with `chainMerkleRoot` of
+the receipts you have, or use the consistency check below.
+
+### 23.3 Witness quorum
+
+`verifyWitnessQuorum(statements, { witnessKeys, threshold, expectedChainId?, expectedTreeSize?,
+expectedRootHash?, now?, maxAgeMs? })` — `statements` is an array; `witnessKeys` maps `keyId` to a
+pinned P-256 public JWK; `threshold` is an integer `>= 1`. It never throws and returns
+`{ ok, threshold, count, witnessKeyIds, witnessIds, chainId?, treeSize?, rootHash?, checks:
+{ statements, signatures, distinct, head, threshold }, errors }`.
+
+1. Every supplied entry must be a structurally valid witness statement; every statement must
+   have a pinned key under its `witness.keyId` (an unpinned key is an error, not silently
+   ignored) and must verify with that key, `now` and `maxAgeMs` (statement errors are reported
+   with `statementIndex`).
+2. All verified statements must agree on one head: the target is the expected `chainId`,
+   `treeSize`, `rootHash` where supplied and the first verified statement's values otherwise;
+   a verified statement that differs produces `witness-chain-id-mismatch`,
+   `witness-tree-size-mismatch` or `witness-root-mismatch` and is not counted. `chainId`,
+   `treeSize` and `rootHash` are present in the result only when every verified statement agreed.
+3. **Distinctness:** counted witnesses must have distinct `witness.keyId` values and distinct
+   `witness.id` labels (a statement without `id` is identified by its `keyId` only). A duplicate
+   signer produces `witness-quorum-duplicate-signer`, is not counted, and makes the quorum fail
+   rather than being silently dropped.
+4. `checks.threshold` is true iff `count >= threshold`; otherwise
+   `witness-quorum-threshold-not-met`. `count` is the number of distinct counted witnesses.
+
+Because any error makes `ok` false, **all supplied statements must verify and agree**: a host
+should pass exactly the statements it intends to count. `ok` proves only that at least
+`threshold` distinct pinned keys signed the same head claim; it does not prove the witnesses are
+honest, independent or online, and a colluding quorum can sign a fork. There is no gossip
+transport, public log or key discovery.
+
+### 23.4 Equivocation and consistency
+
+`findWitnessEquivocations(statements)` is synchronous. It groups statements that have
+`witnessVersion: 1`, non-empty `chainId`, integer `treeSize >= 1`, 64-hex `rootHash` and
+non-empty `witness.keyId` by `(chainId, treeSize, witness.keyId)` and reports each group whose
+statements claim **two or more distinct root hashes**, sorted by chainId, treeSize and keyId, as
+`{ witnessKeyId, witnessIds, chainId, treeSize, rootHashes, statementIndexes }`. Same `keyId`
+signing different chain ids or different tree sizes is normal and is not reported. Malformed
+statements are ignored; a non-array returns `[]`. **It does not verify signatures:** a forged
+statement can claim any `keyId`, so verify the listed statements with the pinned key (or the
+whole set with `verifyWitnessQuorum`) before treating a result as evidence of equivocation.
+
+`verifyWitnessConsistency(olderStatement, newerStatement, proof?)` never throws and returns
+`{ ok, chainId?, oldSize?, newSize?, errors }`; it checks both statements' structure (including
+the signature envelope) but **does not verify signatures** — verify each statement first. It
+requires equal `chainId` (`witness-consistency-chain-mismatch`) and `older.treeSize <=
+newer.treeSize` (`witness-consistency-size-order`). For equal tree sizes, the roots must be equal
+(`witness-consistency-invalid` otherwise); no proof is needed. For a larger newer tree size a
+Merkle consistency proof is **required** (`witness-consistency-proof-missing` without one); when
+present, `proof.oldSize`/`newSize`/`oldRoot`/`newRoot` must equal the statements' values
+(`witness-consistency-proof-mismatch`) and `verifyMerkleConsistency` must succeed
+(`witness-consistency-invalid`). The host obtains the receipts and computes the proof with
+`merkleConsistencyProof(receiptMerkleLeaves(receipts), older.treeSize)`; there is no transport.
+
+### 23.5 Threat model and limits
+
+- A verified statement proves only that the holder of the pinned witness key signed the chain
+  head claim at `issuedAt`. It does not prove the witness checked receipt signatures, that the
+  receipts exist, or that the witness is honest, independent or still online.
+- Trust comes from pinned keys. A quorum is only as strong as the pinned keys and their
+  independence; a colluding quorum can fork, and one compromised pinned key contributes a valid
+  signature. `witness.keyId`/`id`/`name` are labels.
+- There is **no gossip transport, no public transparency log, no publication channel and no key
+  discovery**; delivering statements and detecting conflicting ones is the host's job. A
+  statement can be withheld and a newer statement suppressed; freshness is verifier policy.
+- A witness statement is not a trusted timestamp and does not make a receipt valid.
+
+Error codes: `invalid-witness`, `witness-unsupported-version`, `witness-malformed`,
+`witness-invalid-signature`, `witness-invalid-options`, `witness-key-missing`,
+`witness-key-invalid`, `witness-key-id-mismatch`, `witness-signature-invalid`,
+`witness-chain-id-mismatch`, `witness-tree-size-mismatch`, `witness-root-mismatch`,
+`witness-issued-in-future`, `witness-stale`, `witness-quorum-invalid-options`,
+`witness-quorum-duplicate-signer`, `witness-quorum-threshold-not-met`,
+`witness-consistency-chain-mismatch`, `witness-consistency-size-order`,
+`witness-consistency-proof-missing`, `witness-consistency-proof-mismatch`,
+`witness-consistency-invalid`, `witness-internal-error`.
+
+## 24. m-of-n approval quorums (approvalQuorumVersion 1)
+
+Separate, optional artefact. Receipts and approvals are unchanged.
+
+```
+{
+  approvalQuorumVersion: 1,
+  threshold,                                   // m: integer >= 1
+  payload: { actor, service, action, resource, paramsFingerprint },
+  approvals: [ ApprovalAttestation, ... ]      // one per signer
+}
+```
+
+**This is an m-of-n MULTI-SIGNATURE CERTIFICATE, not a compact or single aggregated threshold
+signature.** Each `approvals[i]` is an ordinary `ApprovalAttestation` as in §4 (its own payload,
+`omni-receipt-v1:approval:` signature, `approvalId`, `approver`, `approvedAt`, `expiresAt`); all
+signatures travel in the artefact, its size grows linearly with the number of signers, and the
+threshold is enforced at verification time. It is not FROST, BLS, MuSig2 or a DKG-based scheme, and
+is never "one signature on chain". The container itself is **not signed**; its integrity comes
+from the approval signatures plus the verifier checking that every approval payload agrees with
+the shared `payload` and that `threshold` and expected action fields are what the verifier
+requires.
+
+### 24.1 Creation
+
+`createApprovalQuorum({ actor, service, action, resource, params | paramsFingerprint, signers,
+threshold, approvedAt?, expiresAt?, now? })` validates non-empty actor/service/action/resource;
+either `params` (fingerprinted with `paramsFingerprint`) or a 64-hex `paramsFingerprint`, not
+both; non-empty `signers`; integer `threshold` in `[1, signers.length]`; and per signer a
+non-empty `approver`, non-empty `approverKeyId`, P-256 private JWK (used only to sign), optional
+`approverName`/`note` strings, and optional `approvalId`, `approvedAt`, `expiresAt`. Approver ids,
+key ids and approval ids must be distinct within the quorum (`RangeError` otherwise). Each signer
+gets one payload whose `actor`/`service`/`action`/`resource`/`paramsFingerprint` equal the shared
+payload; `approvedAt` defaults to the shared `approvedAt` or `now` (or the current clock) and
+`expiresAt` to the shared `expiresAt` or `approvedAt + 15 minutes`; `expiresAt` must be after
+`approvedAt`. It does not guarantee signer independence.
+
+### 24.2 Verification
+
+`verifyApprovalQuorum(quorum, { approverKeys, threshold, expectedActor?, expectedService?,
+expectedAction?, expectedResource?, expectedParamsFingerprint?, now?, startedAt? })` never throws
+and returns `{ ok, quorumThreshold?, threshold, count, approverIds, approverKeyIds, approvalIds,
+checks: { structure, approvals, timestamps, distinct, threshold, expected }, errors }`.
+
+1. Container shape: `approvalQuorumVersion` 1, integer `threshold >= 1`, non-empty
+   `payload.actor`/`service`/`action`/`resource`, 64-hex `payload.paramsFingerprint`, `approvals`
+   array. Options: integer `threshold >= 1`; `approverKeys` object; valid `now` (default current
+   clock) and optional `startedAt`.
+2. Expected action fields (when supplied) are compared with the shared `payload`
+   (`quorum-actor-mismatch`, `quorum-service-mismatch`, `quorum-action-mismatch`,
+   `quorum-resource-mismatch`, `quorum-params-mismatch`). If `quorum.threshold < threshold`,
+   `quorum-threshold-too-low`.
+3. Each approval: shape as in §4 (`quorum-approval-malformed`); `actor`, `service`, `action`,
+   `resource`, `paramsFingerprint` must equal the shared payload
+   (`quorum-approval-binding-mismatch`); its `payload.approver.keyId` must have a pinned P-256
+   public JWK in `approverKeys` (`quorum-approval-key-missing`, `quorum-approval-key-invalid`);
+   its ES256 signature over the approval signing message must verify with that key
+   (`quorum-approval-signature-invalid`). Any failure means the approval is not counted.
+4. Validity for a signature-valid, bound approval: `expiresAt > approvedAt`
+   (`quorum-approval-window-invalid`); `approvedAt <= now` (`quorum-approval-not-yet-valid`);
+   `now < expiresAt` (`quorum-approval-expired`); when `startedAt` is supplied,
+   `approvedAt <= startedAt` (`quorum-approval-after-start`) and `startedAt < expiresAt`
+   (`quorum-approval-expired-at-start`). Failed approvals are not counted.
+5. Distinctness, in input order among the remaining valid approvals: a repeated
+   `payload.approver.id` (`quorum-duplicate-approver`), repeated `payload.approver.keyId`
+   (`quorum-duplicate-key`) or repeated `payload.approvalId` (`quorum-duplicate-approval-id`)
+   is an error and the later approval is not counted.
+6. Threshold: `count >= quorum.threshold` and `count >= threshold` and
+   `quorum.threshold >= threshold` set `checks.threshold`; `count < quorum.threshold` produces
+   `quorum-threshold-not-met`. A quorum that declares a lower threshold than the verifier
+   requires is refused even if enough signatures happen to be attached.
+
+`ok` is true iff `errors` is empty; `count` is the number of distinct valid approvals. A
+verifier that only counts signatures without checking expected action fields and its own
+threshold trusts the (unsigned) container; do not do that.
+
+`verifyReceiptWithApprovalQuorum(receipt, quorum, { issuerPublicKeyJwk, approverKeys, threshold,
+now?, expectedIssuerKeyId? })` never throws and returns `{ ok, receipt, quorum: result | null,
+checks: { receipt, quorum, linkage }, errors }` (combined issues carry `source: 'receipt' |
+'quorum' | 'linkage'`). It:
+
+1. verifies the receipt with `verifyReceipt` (`requireApproval: false`); if the receipt embeds an
+   approval, the pinned key for its `approver.keyId` is taken from `approverKeys` (a missing pin
+   fails the embedded approval as usual);
+2. verifies the quorum with `expectedActor = receipt.body.actor.id`,
+   `expectedService/Action/Resource/ParamsFingerprint` from `receipt.body.action`,
+   `startedAt = receipt.body.outcome.startedAt`, and the supplied `now`/`threshold`;
+3. requires any approval embedded in the receipt to be one of the quorum's approvals, matching
+   both `approvalId` and `approvalDigest(payload)` (`quorum-receipt-approval-mismatch`).
+
+`ok` is the conjunction of the receipt result, the quorum result and the linkage check, with no
+errors.
+
+### 24.3 Threat model and limits
+
+- Collecting approvals is not a consensus protocol: there is no gossip, no public log and no
+  ordering between approvals; approvals can be withheld and different verifiers may see different
+  subsets.
+- m-of-n is only as strong as key custody and independence; a compromised or colluding set of
+  `threshold` approver keys can approve anything. `approver.id`/`approver.keyId` are labels;
+  trust comes from the pinned keys. A verifier's threshold must be enforced independently of the
+  artefact.
+- The container is unsigned; a malicious relay can strip approvals (lowering `count`, which the
+  verifier detects) or change `threshold`/`payload` (which the verifier must check; expected
+  action fields and `quorum-threshold-too-low`/binding errors detect it), but the signatures
+  themselves only bind each approval's own payload.
+- Per-approval windows and `now`/`startedAt` follow the same semantics as single approvals (§4.2,
+  §6.2); `startedAt` omitted means only window/freshness at `now` are checked. This is not a
+  substitute for replay protection; use §11 helpers.
+
+Error codes: `invalid-approval-quorum`, `quorum-unsupported-version`, `quorum-malformed`,
+`quorum-invalid-threshold`, `quorum-invalid-options`, `quorum-approval-malformed`,
+`quorum-approval-binding-mismatch`, `quorum-approval-key-missing`, `quorum-approval-key-invalid`,
+`quorum-approval-signature-invalid`, `quorum-approval-window-invalid`,
+`quorum-approval-not-yet-valid`, `quorum-approval-expired`, `quorum-approval-after-start`,
+`quorum-approval-expired-at-start`, `quorum-duplicate-approver`, `quorum-duplicate-key`,
+`quorum-duplicate-approval-id`, `quorum-actor-mismatch`, `quorum-service-mismatch`,
+`quorum-action-mismatch`, `quorum-resource-mismatch`, `quorum-params-mismatch`,
+`quorum-threshold-too-low`, `quorum-threshold-not-met`, `quorum-receipt-approval-mismatch`,
+`quorum-internal-error`.
+
+## 25. RFC 3161 timestamp anchoring (timestampVersion 1)
+
+Separate, optional artefact. No public TSA is contacted by this package and no network is used.
+
+### 25.1 Evidence and the exact binding
+
+```
+{ timestampVersion: 1, receiptDigest, token }
+```
+
+`receiptDigest` is `receiptDigest(receipt)` as defined in §2.2 — for a receipt, the SHA-256 hex of
+`canonicalJson(body)` (the helper's documented whole-receipt/body detection applies).
+`token` is standard base64 (RFC 4648 §4, with canonical padding) of the DER `TimeStampToken`
+(CMS `ContentInfo`). `createTimestampEvidence(receipt, token)` accepts DER bytes or a base64
+string; it does not verify the token.
+
+**Imprint binding:** the TSTInfo `messageImprint.hashedMessage` MUST equal `timestampImprint(receiptDigest)
+= SHA-256(UTF-8(receiptDigest))`, i.e. the SHA-256 of the 64-character lowercase hex receipt-digest
+string; the messageImprint hash algorithm is SHA-256 (OID `2.16.840.1.101.3.4.2.1`). Equivalently,
+the TSA is asked to timestamp a 32-byte digest, and that digest is the SHA-256 of the receipt
+digest string.
+
+### 25.2 TimeStampReq
+
+`createTimestampRequest({ digest, nonce?, certReq? })` builds
+
+```
+TimeStampReq ::= SEQUENCE {
+  version         INTEGER (1),
+  messageImprint  SEQUENCE { hashAlgorithm SEQUENCE { OID sha256, NULL }, hashedMessage OCTET STRING (32 bytes) },
+  nonce           INTEGER OPTIONAL,
+  certReq         BOOLEAN (TRUE) OPTIONAL
+}
+```
+
+with DER minimal lengths, `digest` given as 64-hex or 32 bytes, `nonce` a non-negative integer
+(decimal string, safe integer or bigint), and returns `{ requestVersion: 1, hashAlgorithm:
+'sha256', hashAlgorithmOid, hashedMessage, nonce?, der, base64 }`. `createReceiptTimestampRequest(receipt,
+{ nonce?, certReq? })` uses `digest = timestampImprint(receiptDigest(receipt))` and adds
+`receiptDigest` and `imprint`. Invalid input throws. Nothing is sent anywhere.
+
+### 25.3 TimeStampToken parsing and verification
+
+The verifier performs minimal, strict DER/CMS parsing: definite minimal lengths, single-byte tags
+only, minimal INTEGERs, DER ordering for `SET OF` signedAttrs, no trailing bytes, bounded nesting
+(depth 32, 4096 children per constructed element) and a hard token-size bound of 1 MiB
+(`MAX_TIMESTAMP_TOKEN_BYTES`); a larger token is rejected as `timestamp-token-malformed`.
+
+- `ContentInfo ::= SEQUENCE { contentType OID, content [0] EXPLICIT SignedData }`; `contentType`
+  MUST be `id-signedData` (`1.2.840.113549.1.7.2`) (`timestamp-content-type-invalid`).
+- `SignedData`: `version` MUST be 3; `digestAlgorithms` is a non-empty `SET` of
+  `AlgorithmIdentifier`s with absent or NULL parameters, and MUST include the SignerInfo digest
+  algorithm; `encapContentInfo` is `SEQUENCE { eContentType OID, eContent [0] EXPLICIT OCTET
+  STRING }` with `eContentType` = `id-ct-TSTInfo` (`1.2.840.113549.1.9.16.1.4`)
+  (`timestamp-content-type-invalid`) and non-empty eContent (the DER TSTInfo); optional
+  `certificates [0]` and `crls [1]` are tolerated and **ignored** (no X.509 validation); then a
+  `signerInfos SET` containing **exactly one** `SignerInfo`.
+- `SignerInfo`: `version` 1 or 3; `sid` is `issuerAndSerialNumber` or `subjectKeyIdentifier`
+  (accepted, not interpreted); `digestAlgorithm` MUST be SHA-256 (OID `2.16.840.1.101.3.4.2.1`,
+  absent or NULL parameters); optional `signedAttrs [0] IMPLICIT`; `signatureAlgorithm`;
+  `signature OCTET STRING`; optional `unsignedAttrs [1] IMPLICIT` (ignored, no other trailing
+  field).
+- Supported `signatureAlgorithm` OIDs: `ecdsa-with-SHA256` (`1.2.840.10045.4.3.2`, no
+  parameters) and `sha256WithRSAEncryption` (`1.2.840.113549.1.1.11`, absent or NULL
+  parameters). Any other OID is `timestamp-unsupported-algorithm` and is never accepted
+  unverified. Other digest algorithms are unsupported.
+- If `signedAttrs` are present: they MUST be non-empty, in DER `SET OF` order, and contain
+  exactly one `contentType` attribute (`1.2.840.113549.1.9.3`) whose single value is the OID
+  `id-ct-TSTInfo`, and exactly one `messageDigest` attribute (`1.2.840.113549.1.9.4`) whose
+  single OCTET STRING equals `SHA-256(eContent)` (the SHA-256 of the DER TSTInfo). Failures are
+  `timestamp-signed-attributes-invalid`. The signature is then computed over the DER encoding of
+  the `SET OF` signedAttrs: tag `0x31` with the same length and content as the `[0] IMPLICIT`
+  field (not over the `0xA0`-tagged bytes).
+- If `signedAttrs` are absent: the signature is computed over the eContent OCTET STRING
+  **contents** (the DER TSTInfo), without the OCTET STRING tag/length. (RFC 3161 requires
+  signedAttrs; supporting their absence is required by this specification for verification of
+  such tokens, but tokens without signedAttrs are not RFC 3161 conformant.)
+- `TSTInfo ::= SEQUENCE { version INTEGER 1, policy OID, messageImprint SEQUENCE {
+  hashAlgorithm SEQUENCE { OID sha256, NULL }, hashedMessage OCTET STRING (32 bytes) },
+  serialNumber INTEGER (> 0), genTime GeneralizedTime, ...optional fields }`. The
+  `messageImprint` hash algorithm MUST be SHA-256 (`timestamp-unsupported-algorithm` otherwise);
+  `hashedMessage` MUST be 32 bytes; `serialNumber` is a positive, minimally encoded INTEGER;
+  `genTime` is a UTC DER `GeneralizedTime` `YYYYMMDDHHMMSS[.fraction]Z` with a valid calendar
+  date, no leap second and minimal fractional digits (at most millisecond precision is retained);
+  optional fields after `genTime` (accuracy, ordering, nonce, tsa, extensions) are tolerated but
+  **not checked** — in particular a nonce is not matched to the request. Failures after the
+  structure is recognised are `timestamp-tstinfo-invalid`.
+- Signature verification uses WebCrypto with the pinned key: `ecdsa-with-SHA256` requires a
+  P-256 EC public JWK and converts the DER `ECDSA-Sig-Value` (SEQUENCE of two positive
+  INTEGERs) to IEEE-P1363 `r||s` (64 bytes) before `ECDSA`/SHA-256 verification;
+  `sha256WithRSAEncryption` requires an RSA public JWK and verifies `RSASSA-PKCS1-v1_5`/SHA-256
+  over the signature OCTET STRING bytes. A key whose type does not match the algorithm, a key
+  with private `d`, or an unusable JWK is `timestamp-key-invalid`; a signature mismatch is
+  `timestamp-signature-invalid`.
+
+`verifyTimestampToken(der, { tsaPublicKeyJwk, expectedHashedMessage? })` returns
+`{ ok, checks: { structure, signature, imprint? }, errors, tstInfo? }` (`imprint` is present only
+when `expectedHashedMessage` is supplied). `parseTimestampToken(der)` performs only the parsing
+and structural checks and throws `Error` on failure. Malformed DER never throws from the verify
+APIs; issues are returned.
+
+### 25.4 Evidence verification
+
+`verifyReceiptTimestamp(receipt, evidence, { tsaPublicKeyJwk, now?, maxAgeMs? })` never throws
+and returns `{ ok, receiptDigest?, genTime?, serialNumber?, policy?, checks: { evidence, digest,
+token, signature, imprint, genTime, freshness }, errors }`:
+
+1. options: a usable pinned TSA public JWK (P-256 EC or RSA, no `d`) is required; `now` (default
+   current clock) and `maxAgeMs` (non-negative finite number when supplied) must be valid.
+2. evidence shape: `timestampVersion` 1, 64-hex `receiptDigest`, non-empty canonical standard
+   base64 `token` `[evidence]`.
+3. `receipt` must be an object whose `receiptDigest(receipt)` can be computed; it must equal
+   `evidence.receiptDigest` (`timestamp-receipt-digest-mismatch`).
+4. the token is parsed and verified as in §25.3 with `expectedHashedMessage =
+   timestampImprint(evidence.receiptDigest)`; the token's `messageImprint` must equal that value
+   (`timestamp-imprint-mismatch`); token errors are reported as-is.
+5. `genTime`: `genTime > now` is `timestamp-gen-time-in-future`; otherwise `genTime` passes. With
+   `maxAgeMs`, `now - genTime > maxAgeMs` is `timestamp-too-old`; the boundary equality is
+   accepted. `checks.freshness` is true only when `genTime <= now` and (when `maxAgeMs` is
+   supplied) within the age bound.
+
+The result does not verify the receipt itself. `receiptDigest` (the recomputed value), `genTime`,
+`serialNumber` and `policy` are included when available. Error codes: `invalid-timestamp-evidence`,
+`timestamp-unsupported-version`, `timestamp-malformed`, `timestamp-invalid-options`,
+`timestamp-key-missing`, `timestamp-key-invalid`, `timestamp-receipt-invalid`,
+`timestamp-receipt-digest-mismatch`, `timestamp-token-malformed`,
+`timestamp-unsupported-algorithm`, `timestamp-content-type-invalid`, `timestamp-tstinfo-invalid`,
+`timestamp-signed-attributes-invalid`, `timestamp-imprint-mismatch`,
+`timestamp-signature-invalid`, `timestamp-gen-time-in-future`, `timestamp-too-old`,
+`timestamp-internal-error`.
+
+### 25.5 Threat model and limits
+
+- Trust comes from the **pinned TSA public key** only, never from any name, policy OID or
+  certificate inside the token.
+- **No X.509 validation of any kind**: no certificate chain, validity period, key usage, TSA name,
+  policy or CRL/OCSP check. Embedded certificates are ignored and none are required. A real TSA
+  key pin would normally be established out of band from a certificate the verifier validated.
+- **No public TSA was contacted** by this package or its tests. The committed fixture tokens in
+  `vectors/timestamp-v1/` were produced by the **test-only** local TSA in `tools/local-tsa.ts`
+  with committed test-only keys; they are not trusted timestamps, are not qualified timestamps
+  and do not demonstrate interoperability with any production TSA or validator. The DER/CMS code
+  is same-author and has not been cross-checked with OpenSSL (not installed in the build
+  environment); the tests independently cross-check the signature bytes over the signedAttrs
+  with `node:crypto`.
+- `genTime` is the **TSA's signed assertion**, not an independently observed time. A TSA key
+  holder can assert any time (backdating is not detectable from the token); `now`/`maxAgeMs` only
+  bound the assertion, and a future assertion is rejected.
+- The signedData version, single SignerInfo, SHA-256-only digest and the two supported signature
+  algorithms are this verifier's profile; other tokens are rejected as unsupported rather than
+  accepted unverified.
+
+## 26. Unified Evidence Pack (evidenceVersion 1)
+
+A separate container tying together three artefacts produced by three sibling repositories:
+
+```
+{
+  evidenceVersion: 1,
+  evidenceId,      // 64-hex
+  supply,          // agent-supply SupplyAttestation (unsigned)
+  guard: { audit: [ GuardAuditEvent... ], root },   // omni-guard audit chain + root
+  receipt          // omni-receipt format-v1 receipt
+}
+```
+
+- **supply** is an agent-supply `SupplyAttestation` (`attestationVersion: 1`, `kind:
+  'agent-supply.skill-audit'`, `issuedAt`, `skill { name, version, files[{ path, sha256 }] }`,
+  `verdict: 'pass' | 'fail'`, `summary { errors, warnings, info }`, `findings`, and
+  `attestationDigest`). `attestationDigest = sha256Hex(canonicalJson(supply without
+  attestationDigest))`. The attestation is **unsigned**; its digest is what the other artefacts
+  commit to.
+- **evidenceId** is the shared identity: `evidenceId = sha256Hex(canonicalJson({ action,
+  paramsFingerprint, supplyDigest }))`, where `action = receipt.body.action.action`,
+  `paramsFingerprint = receipt.body.action.paramsFingerprint` and `supplyDigest =
+  supply.attestationDigest` (`computeEvidenceId({ action, paramsFingerprint, supplyDigest })`;
+  throws `TypeError` for non-string inputs).
+- **guard** is the omni-guard audit chain. `guardEventHash(event)` hashes canonical JSON of
+  `{ seq, prevHash, ts, type, actor, agent, action, service, resource, riskLevel, verdict, result,
+  paramsMasked, reasonKeys }` plus the optional `requestId`, `errorCode`, `approvalId`,
+  `approver`, `fingerprint`, `note` members as `?? ''` exactly as omni-guard does, and appends
+  `evidenceId` **only** when the event has it (events without `evidenceId` hash bit-identically
+  to the pre-0.5 algorithm). `verifyGuardAuditChain(events, { expectedRoot? }?)` checks `seq`
+  continuity from 1, `prevHash` links (genesis `GUARD_GENESIS_HASH = '0'.repeat(64)`),
+  per-event hashes and the root; an empty chain has the genesis root.
+- **receipt** is an ordinary format-v1 receipt. Its `body.auditAnchor` must equal `guard.root`.
+
+`verifyEvidencePack(pack, options)` returns `{ ok, checks: { supply, evidenceId, guardAudit,
+guardRoot, guardEvent, receipt, receiptAnchor }, errors: [{ code, message, path? }], evidenceId? }`
+(`evidenceId` only when that check passed) and never throws. `options`: `issuerPublicKeyJwk`
+(required, P-256 public JWK), `approverPublicKeyJwk?` (required when the receipt embeds an
+approval), `now?`, `requireApproval?`, `expectedParams?`, `expectedIssuerKeyId?`,
+`expectedApproverKeyId?`, `requireSupplyVerdict?: 'pass' | 'any'` (default `'pass'`). Checks:
+
+1. **supply**: structure, `attestationDigest` recomputation, and the verdict rule (`pass`
+   requires `verdict === 'pass'`; `any` accepts either verdict of a structurally valid, correctly
+   digested attestation).
+2. **evidenceId**: recompute from the receipt action and the supply digest and compare with
+   `pack.evidenceId`.
+3. **guardAudit**: `verifyGuardAuditChain(pack.guard.audit)` passes.
+4. **guardRoot**: `guard.root` equals the last event's hash (genesis hash for an empty chain).
+5. **guardEvent**: an `executed` + `success` event exists with `evidenceId === pack.evidenceId`,
+   `action === receipt.body.action.action`, `service === receipt.body.action.service` and
+   `fingerprint === receipt.body.action.paramsFingerprint`; with an embedded receipt approval the
+   event's `approvalId` must equal the approval's `approvalId`, and without one the event's
+   `approvalId` must be absent.
+6. **receipt**: `verifyReceipt(receipt, { issuerPublicKeyJwk, approverPublicKeyJwk, now,
+   requireApproval, expectedParams, expectedIssuerKeyId, expectedApproverKeyId })` passes; each
+   underlying receipt issue is reported as `receipt-invalid` with a message prefix
+   `[<receipt-code>]`.
+7. **receiptAnchor**: `receipt.body.auditAnchor === guard.root`.
+
+Unknown top-level, supply or guard members and unknown option names are rejected (fail closed).
+Error codes (`EVIDENCE_ERROR_CODES`): `invalid-pack`, `unsupported-version`, `invalid-options`,
+`issuer-key-missing`, `issuer-key-invalid`, `approver-key-invalid`, `supply-invalid`,
+`supply-digest-mismatch`, `supply-verdict`, `evidence-id-invalid`, `evidence-id-mismatch`,
+`guard-invalid`, `guard-chain-invalid`, `guard-root-mismatch`, `guard-event-missing`,
+`approval-link-mismatch`, `receipt-invalid`, `receipt-anchor-mismatch`, `internal-error`. Guard
+audit codes (`GUARD_AUDIT_ERROR_CODES`): `invalid-options`, `invalid-chain`, `invalid-event`,
+`sequence-gap`, `prev-mismatch`, `hash-mismatch`, `root-mismatch`.
+
+**What it proves and what it does not:** a verified pack is **consistent under the pinned keys
+and the verifier's rules**: the supply digest recomputes, the evidence id recomputes and matches,
+the guard chain is self-consistent and ends at `guard.root`, the receipt verifies and is anchored
+at that root, one executed/success event matches the evidence id, action, service, parameters
+fingerprint and approval link, and any embedded approval verifies. It does **not** prove that the
+supply audit or the guard were honest: the supply attestation is unsigned and the guard chain is
+unauthenticated and could be fabricated by a dishonest host; a malicious issuer holding the
+issuer key can sign an arbitrary receipt; the host chooses which supply artefact and guard events
+to present. The `auditAnchor` binding only shows the issuer committed to that guard root at
+signing time; without an independent witness of the root a host controlling both the guard and
+the issuer key can produce a consistent, entirely fictional pack.
+
+## 27. 0.5 CLI integration
+
+`omni-receipt witness sign|verify|quorum`, `omni-receipt approval-quorum create|verify`,
+`omni-receipt timestamp request|evidence|verify` and `omni-receipt evidence verify` wrap §23–§26;
+`omni-receipt --help` and `<command> --help` are authoritative for flags.
+
+- **`witness sign`** reads a receipts file (array or `{ "receipts": [...] }`) and a private key
+  file; it checks chain contiguity from seq 1, signs a `witnessVersion: 1` statement and writes
+  it to `--out`. Exit 1 if the chain is not witnessable; 2 for usage/I/O/key-file errors. It does
+  not verify receipt signatures.
+- **`witness verify` / `witness quorum`** pin witness public keys; quorum key files are mapped by
+  their `keyId` field (as written by `keygen` or a key wrapper) or by the key fingerprint, and a
+  duplicate keyId is a usage error. Results print as human-readable lines or `--json`; exit 0
+  verified, 1 failed, 2 usage/I/O/key-file error.
+- **`approval-quorum create`** reads a signers file whose entries reference `privateKeyFile`
+  (resolved from the current directory; embedding `privateKeyJwk` is refused), loads the private
+  keys locally, and writes the multi-signature quorum artefact. **`approval-quorum verify`** pins
+  approver public keys (`--approver-key`, repeatable) and requires `--threshold`; `--params` or
+  `--params-fingerprint` supplies the expected parameters, `--started-at` enables the execution
+  window. Exit 0 verified/created, 1 failed or invalid signers/threshold, 2 usage/I/O/key-file
+  error.
+- **`timestamp request`** never contacts a TSA; it prints `receiptDigest`, `imprint` and the
+  request base64 and optionally writes the raw DER to `--out`. **`timestamp evidence`** wraps a
+  token file (`--token-format der|base64`) in `timestampVersion: 1` evidence without verifying
+  it. **`timestamp verify`** pins the TSA key (`--tsa-key`) and applies §25.4. Exit 0
+  verified/created, 1 failed, 2 usage/I/O/key-file error.
+- **`evidence verify`** wraps `verifyEvidencePack` with `--issuer-key` (required),
+  `--approver-key`, `--now`, `--require-approval`, `--expected-params`, `--require-supply-verdict
+  pass|any`, `--expected-issuer-key-id`, `--expected-approver-key-id`; exit 0 verified, 1 failed,
+  2 usage/I/O/key-file error.
+- Public-key positions reject private key files and files containing `d`; signing commands never
+  print private key material. No 0.5 command uses the network.
+
+## 28. Changes in 0.5 (format v1 compatibility)
+
+- **Wire format unchanged.** Canonical JSON, SHA-256/digests, signing messages and prefixes for
+  receipts/approvals, ES256/IEEE-P1363 encoding, receipt/approval/chain/bundle/checkpoint,
+  rotation and revocation fields and closed value sets, verification semantics and error
+  vocabularies are unchanged from 0.4.0. The receipt-v1 suite remains **80 cases / 42 fixtures**
+  and the checkpoint-v1 suite **50 cases / 34 fixtures**; their fixtures and expectations were
+  not modified. No existing test vector changed.
+- **Added — Merkle and witnesses:** browser-safe `src/merkle.ts` (`merkleRoot`,
+  `merkleInclusionProof`, `verifyMerkleInclusion`, `merkleConsistencyProof`,
+  `verifyMerkleConsistency`, `receiptMerkleLeaves`, `chainMerkleRoot`, `MERKLE_EMPTY_ROOT`) and
+  `src/witness.ts` (`createWitnessStatement`, `verifyWitnessStatement`, `verifyWitnessQuorum`,
+  `findWitnessEquivocations`, `verifyWitnessConsistency`, `validateWitnessStatement`,
+  `witnessDigest`, `witnessSigningMessage`), `schema/witness-statement.schema.json`, unit tests
+  `test/merkle.test.ts` (7) and `test/witness.test.ts` (8), additive fixtures
+  `vectors/proofs-v1/` (23 files), CLI `witness sign|verify|quorum`.
+- **Added — approval quorums:** browser-safe `src/approval-quorum.ts`
+  (`createApprovalQuorum`, `verifyApprovalQuorum`, `verifyReceiptWithApprovalQuorum`,
+  `validateApprovalQuorum`), `schema/approval-quorum.schema.json`, unit tests
+  `test/approval-quorum.test.ts` (8), CLI `approval-quorum create|verify`. This is an m-of-n
+  multi-signature certificate, **not** a compact/aggregated threshold signature; no threshold
+  scheme, DKG or aggregated signature is implemented.
+- **Added — RFC 3161 timestamps:** browser-safe `src/timestamp.ts` + DER helpers `src/der.ts`
+  (`createTimestampRequest`, `createReceiptTimestampRequest`, `timestampImprint`,
+  `parseTimestampToken`, `verifyTimestampToken`, `createTimestampEvidence`,
+  `verifyReceiptTimestamp`, `base64Encode`, `base64Decode`, `isTimestampPublicKeyJwk`),
+  `schema/timestamp-evidence.schema.json`, the **test-only** local TSA `tools/local-tsa.ts`,
+  fixture generator `tools/generate-timestamp-fixture.ts`, additive fixtures
+  `vectors/timestamp-v1/` (10 files, TEST-ONLY keys), unit tests `test/timestamp.test.ts` (9),
+  CLI `timestamp request|evidence|verify`. No public TSA was contacted; no X.509 validation is
+  performed; the DER code was not cross-checked with OpenSSL.
+- **Added — Unified Evidence Pack:** browser-safe `src/evidence-chain.ts` and
+  `src/guard-audit.ts` (`verifyEvidencePack`, `computeEvidenceId`, `guardEventHash`,
+  `verifyGuardAuditChain`), `schema/evidence-pack.schema.json`, `test/evidence-chain.test.ts`
+  (25), `vectors/evidence-v1/` (11 files; see its README for provenance and its current fixture
+  status), CLI `evidence verify`. Same-author verifier; the supply attestation is unsigned and
+  the guard chain unauthenticated.
+- **Added — shared exports/CLI:** `src/index.ts` re-exports the new modules; `src/cli.ts` adds
+  `witness`, `approval-quorum`, `timestamp` and `evidence` command groups (`test/cli-anchoring.test.ts`,
+  4 tests). `test/anchor-vectors.test.ts` (4 tests) checks the additive fixtures and schemas.
+- **Schemas:** 6 -> **10** (`witness-statement.schema.json`, `approval-quorum.schema.json`,
+  `timestamp-evidence.schema.json`, `evidence-pack.schema.json`); the existing six are unchanged.
+- **Tests/docs:** 144 -> **209 tests** (`node --test`); conformance suites and their counts
+  unchanged (80 + 50 = 130). New fixtures are additive fixture sets, **not** conformance suites,
+  and are not cross-checked by the independent Node/OpenSSL path. README, SPEC, CHANGELOG,
+  ROADMAP, `tools/README.md`, the new fixture READMEs and package metadata (`0.5.0`, keywords,
+  description) updated; `test/portability.test.ts`, `test/schema.test.ts` and `test/cli.test.ts`
+  assertions updated for the version, schema list and new fixture assets.
+- **Not added:** a gossip transport, public transparency log, witness/publication service or
+  key discovery; a compact/aggregated threshold signature (FROST/BLS/MuSig) or DKG; X.509
+  certificate-chain/CRL/TSA-name validation or a TSA client; a public/qualified timestamp; an
+  independent implementation of the 0.5 artefacts or conformance vectors for them; an external
+  audit or third-party implementation; receipt/approval wire changes; or real pilots.
