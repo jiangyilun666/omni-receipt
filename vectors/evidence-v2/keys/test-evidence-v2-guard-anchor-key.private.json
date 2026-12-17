@@ -1,0 +1,15 @@
+{
+  "name": "test-evidence-v2-guard-anchor-key",
+  "role": "guard-anchor",
+  "keyId": "test-evidence-v2-guard-anchor-key",
+  "keyFingerprint": "6857cf365dca08f95b3dc838ce172ae140ae889119ea4c717e5ef91f9dfea8c1",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed PRIVATE key for the omni-receipt evidence-v2 fixture. TEST ONLY — fixed key for omni-receipt evidence-v2 fixture and local demos. Never use it in production.",
+  "privateKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "TKc_ps7OxW-95qIFS51HO8HOuwbLf5EtfAE0mjCUlkA",
+    "y": "mZjBk3UdPY87xaaOR5YTCymV7bIdxGYgXeXnCYUJSDo",
+    "d": "AS5257SBfLTEU2noYHF1o_dD4SeB9RisydzOfiz81ew"
+  }
+}

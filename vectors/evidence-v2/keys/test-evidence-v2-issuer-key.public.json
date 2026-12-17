@@ -1,0 +1,14 @@
+{
+  "name": "test-evidence-v2-issuer-key",
+  "role": "issuer",
+  "keyId": "test-evidence-v2-issuer-key",
+  "keyFingerprint": "55893d5f2b8fa7021872449f8b0e3f81f14e99db8a2ee303611e4e57b24d1f91",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed key for omni-receipt evidence-v2 fixture and local demos. Never use it in production.",
+  "publicKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "h41lSW6xfbUoLGd3WDL897WHNUFKZR-3LueGgQIQQd8",
+    "y": "_WP-aQ8e2_ANosXbYK04oGhcdxCcOcFhD9PYdfTENM4"
+  }
+}

@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadSchemas, loadVectorsDir } from '../tools/load-suite.ts';
 import { validateSchema } from '../tools/schema-validator.ts';
@@ -23,11 +25,12 @@ function schemaForFixture(path: string): string {
   throw new Error(`no schema mapping for ${path}`);
 }
 
-test('schema files are valid draft 2020-12 JSON and cover the wire objects and the checkpoint, rotation, revocation, witness, quorum, timestamp and evidence artefacts', () => {
+test('schema files are valid draft 2020-12 JSON and cover the wire objects and the checkpoint, rotation, revocation, witness, quorum, timestamp, evidence, guard-anchor and evidence-witness artefacts', () => {
   assert.deepEqual(Object.keys(schemas).sort(), [
-    'approval-attestation.schema.json', 'approval-quorum.schema.json', 'chain-checkpoint.schema.json', 'evidence-pack.schema.json',
-    'key-rotation.schema.json', 'receipt-bundle.schema.json', 'receipt.schema.json', 'revocation-list.schema.json',
-    'timestamp-evidence.schema.json', 'witness-statement.schema.json',
+    'approval-attestation.schema.json', 'approval-quorum.schema.json', 'chain-checkpoint.schema.json',
+    'evidence-pack-v2.schema.json', 'evidence-pack.schema.json', 'evidence-witness.schema.json',
+    'guard-audit-anchor.schema.json', 'key-rotation.schema.json', 'receipt-bundle.schema.json', 'receipt.schema.json',
+    'revocation-list.schema.json', 'timestamp-evidence.schema.json', 'witness-statement.schema.json',
   ]);
   for (const [name, schema] of Object.entries(schemas)) {
     assert.equal(typeof schema, 'object', name);
@@ -343,4 +346,77 @@ test('revocation-list schema describes revocationVersion 1 and rejects bad shape
   const duplicate = clone(valid) as Record<string, any>;
   duplicate.entries.push(JSON.parse(JSON.stringify(duplicate.entries[0])));
   assert.deepEqual(validateSchema(duplicate, 'revocation-list.schema.json', context), []);
+});
+
+test('0.6.0 schemas: guard audit anchor, evidence witness and evidence pack v2 agree with the real fixture and reject bad shape', () => {
+  const V2 = join(fileURLToPath(new URL('..', import.meta.url)), 'vectors', 'evidence-v2');
+  const pack = JSON.parse(readFileSync(join(V2, 'evidence-pack.json'), 'utf8')) as Record<string, any>;
+  const anchor = pack.guard.anchor as Record<string, any>;
+  const witness = pack.witnesses[0] as Record<string, any>;
+
+  // Structural agreement with the committed real fixture (which references the anchor/witness/timestamp/receipt schemas).
+  assert.deepEqual(validateSchema(pack, 'evidence-pack-v2.schema.json', context), []);
+  assert.deepEqual(validateSchema(anchor, 'guard-audit-anchor.schema.json', context), []);
+  for (const statement of pack.witnesses as Array<Record<string, any>>) {
+    assert.deepEqual(validateSchema(statement, 'evidence-witness.schema.json', context), []);
+  }
+
+  // Guard audit anchor spot rules.
+  assert.ok(validateSchema({ ...anchor, anchorVersion: 2 }, 'guard-audit-anchor.schema.json', context).some((error) => /expected const 1/.test(error)));
+  assert.ok(validateSchema({ ...anchor, auditRoot: 'xyz' }, 'guard-audit-anchor.schema.json', context).some((error) => /does not match pattern/.test(error)));
+  assert.ok(validateSchema({ ...anchor, chainLength: -1 }, 'guard-audit-anchor.schema.json', context).some((error) => /below minimum/.test(error)));
+  assert.ok(validateSchema({ ...anchor, extra: true }, 'guard-audit-anchor.schema.json', context).some((error) => /unexpected additional property/.test(error)));
+  const { signer: _s, ...missingSigner } = anchor;
+  assert.ok(validateSchema(missingSigner, 'guard-audit-anchor.schema.json', context).some((error) => /missing required property "signer"/.test(error)));
+  const shortSig = clone(anchor) as Record<string, any>;
+  shortSig.signature.value = 'AAAA';
+  assert.ok(validateSchema(shortSig, 'guard-audit-anchor.schema.json', context).length > 0);
+  // Structural only: a flipped signature character still fits the schema (the verifier rejects it).
+  const flipped = clone(anchor) as Record<string, any>;
+  flipped.signature.value = `${flipped.signature.value.slice(0, 10)}${flipped.signature.value[10] === 'A' ? 'B' : 'A'}${flipped.signature.value.slice(11)}`;
+  assert.deepEqual(validateSchema(flipped, 'guard-audit-anchor.schema.json', context), []);
+
+  // Evidence witness statement spot rules.
+  assert.ok(validateSchema({ ...witness, evidenceWitnessVersion: 2 }, 'evidence-witness.schema.json', context).some((error) => /expected const 1/.test(error)));
+  assert.ok(validateSchema({ ...witness, kind: 'other' }, 'evidence-witness.schema.json', context).some((error) => /expected const/.test(error)));
+  assert.ok(validateSchema({ ...witness, supplyDigest: 'AB'.repeat(32) }, 'evidence-witness.schema.json', context).some((error) => /does not match pattern/.test(error)));
+  assert.ok(validateSchema({ ...witness, extra: 'x' }, 'evidence-witness.schema.json', context).length > 0);
+  assert.ok(validateSchema({ ...witness, witness: { keyId: 'w', extra: 'x' } }, 'evidence-witness.schema.json', context).length > 0);
+  const { witness: _w, ...missingWitness } = witness;
+  assert.ok(validateSchema(missingWitness, 'evidence-witness.schema.json', context).some((error) => /missing required property "witness"/.test(error)));
+  assert.ok(validateSchema({ ...witness, signature: { alg: 'ES256', value: 'short' } }, 'evidence-witness.schema.json', context).length > 0);
+
+  // Evidence Pack v2 spot rules.
+  assert.ok(validateSchema({ ...pack, evidenceVersion: 1 }, 'evidence-pack-v2.schema.json', context).some((error) => /expected const 2/.test(error)));
+  const noWitnesses = clone(pack) as Record<string, any>;
+  delete noWitnesses.witnesses;
+  assert.ok(validateSchema(noWitnesses, 'evidence-pack-v2.schema.json', context).some((error) => /missing required property "witnesses"/.test(error)));
+  const emptyWitnesses = clone(pack) as Record<string, any>;
+  emptyWitnesses.witnesses = [];
+  assert.ok(validateSchema(emptyWitnesses, 'evidence-pack-v2.schema.json', context).length > 0);
+  const unsignedSupply = clone(pack) as Record<string, any>;
+  delete unsignedSupply.supply.signature;
+  assert.ok(validateSchema(unsignedSupply, 'evidence-pack-v2.schema.json', context).length > 0);
+  const noAnchor = clone(pack) as Record<string, any>;
+  delete noAnchor.guard.anchor;
+  assert.ok(validateSchema(noAnchor, 'evidence-pack-v2.schema.json', context).some((error) => /missing required property "anchor"/.test(error)));
+  const extraTop = clone(pack) as Record<string, any>;
+  extraTop.extra = true;
+  assert.ok(validateSchema(extraTop, 'evidence-pack-v2.schema.json', context).length > 0);
+  const badEventId = clone(pack) as Record<string, any>;
+  badEventId.guard.audit[0].id = 'evt-1';
+  assert.ok(validateSchema(badEventId, 'evidence-pack-v2.schema.json', context).length > 0);
+  // Unknown guard event member is rejected structurally in v2 (the verifier rejects it too).
+  const extraEvent = clone(pack) as Record<string, any>;
+  extraEvent.guard.audit[0].extra = true;
+  assert.ok(validateSchema(extraEvent, 'evidence-pack-v2.schema.json', context).length > 0);
+  // Structural only: a flipped supply signature still fits the schema.
+  const flipSupply = clone(pack) as Record<string, any>;
+  const sig: string = flipSupply.supply.signature.value;
+  flipSupply.supply.signature.value = `${sig.slice(0, 10)}${sig[10] === 'A' ? 'B' : 'A'}${sig.slice(11)}`;
+  assert.deepEqual(validateSchema(flipSupply, 'evidence-pack-v2.schema.json', context), []);
+  // A v1 pack does not fit the v2 schema and a v2 pack does not fit the v1 schema.
+  const v1Pack = JSON.parse(readFileSync(join(fileURLToPath(new URL('..', import.meta.url)), 'vectors', 'evidence-v1', 'evidence-pack.json'), 'utf8')) as Record<string, any>;
+  assert.ok(validateSchema(v1Pack, 'evidence-pack-v2.schema.json', context).length > 0);
+  assert.ok(validateSchema(pack, 'evidence-pack.schema.json', context).length > 0);
 });

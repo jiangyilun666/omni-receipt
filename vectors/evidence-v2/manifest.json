@@ -1,0 +1,57 @@
+{
+  "fixture": "omni-receipt-evidence-v2-fixture",
+  "fixtureVersion": "1.0.0",
+  "evidenceVersion": 2,
+  "description": "Test-only real Evidence Pack v2 fixture: agent-supply 5.1.0 signed supply attestation (Ed25519), omni-guard 0.3.0 audit chain + omni-receipt guard anchor (ES256), omni-receipt receipt + approval, 3 evidence witness statements (threshold 2 of 3), local-TSA RFC 3161 timestamp evidence.",
+  "generatedBy": "tools/generate-evidence-v2-vector.ts",
+  "testOnly": true,
+  "warning": "TEST ONLY keys and outputs. Never use in production.",
+  "siblingCommits": {
+    "agentSupply": {
+      "commit": "87e90ff",
+      "dirty": false
+    },
+    "omniGuard": {
+      "commit": "b831882",
+      "dirty": false
+    }
+  },
+  "verifyAt": {
+    "now": "2026-12-17T00:01:00.000Z"
+  },
+  "expected": {
+    "evidenceId": "74ec5a14ebd2b3f0edb64033f1953d4c5e98a9145680ab882223d27c676d5721",
+    "supplyDigest": "f68494111c8ecdd9ba7d98488c1e4889ae573c4a4a6233f586ead67302759d5b",
+    "guardRoot": "843789ae57a1e90d4e0e1dd78ffd0d1296d33cedff4fd3f55378b1c3180ff125",
+    "receiptDigest": "3dbb77a780dfab2bca2371b3d1d54c7b8daf21423428b1f8a4daecfc74b50204",
+    "supplyKeyId": "sha256:f8320f1a8bb03f04a945125d11da38b22703707ebe6799e9baf9d09d2bc56d69",
+    "guardSignerKeyId": "test-evidence-v2-guard-anchor-key",
+    "guardChainLength": 3,
+    "witnessThreshold": 2,
+    "witnessKeyIds": [
+      "test-evidence-v2-witness-1",
+      "test-evidence-v2-witness-2",
+      "test-evidence-v2-witness-3"
+    ],
+    "witnessDistinct": 3,
+    "timestampGenTime": "2026-12-17T00:00:25.000Z",
+    "receiptId": "rcpt-evidence-v2-approval-1",
+    "approvalId": "apr-df81fdde-2228-4f16-bcf6-4f56bcc031e4"
+  },
+  "verificationInputs": {
+    "issuerPublicKey": "keys/test-evidence-v2-issuer-key.public.json",
+    "approverPublicKey": "keys/test-evidence-v2-approver-key.public.json",
+    "supplyPublicKeyJwk": {
+      "kty": "OKP",
+      "crv": "Ed25519",
+      "x": "rWh_Y5SBdiM3dto9TNRHqRFqE1ReCZm850MacAYTkls"
+    },
+    "guardPublicKey": "keys/test-evidence-v2-guard-anchor-key.public.json",
+    "witnessKeys": {
+      "test-evidence-v2-witness-1": "keys/test-evidence-v2-witness-1.public.json",
+      "test-evidence-v2-witness-2": "keys/test-evidence-v2-witness-2.public.json",
+      "test-evidence-v2-witness-3": "keys/test-evidence-v2-witness-3.public.json"
+    },
+    "tsaPublicKey": "keys/test-evidence-v2-tsa-key.public.json"
+  }
+}

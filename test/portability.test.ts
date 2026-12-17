@@ -44,9 +44,9 @@ test('library sources are browser-safe: only the CLI may import node:* or touch 
   assert.equal(/export\s+\*\s+from\s+['"]\.\/cli/.test(indexText), false);
 });
 
-test('package metadata: zero dependencies, 0.5.0, CLI bin, published files and scripts', () => {
+test('package metadata: zero dependencies, 0.6.0, CLI bin, published files and scripts', () => {
   assert.equal(pkg.name, 'omni-receipt');
-  assert.equal(pkg.version, '0.5.0');
+  assert.equal(pkg.version, '0.6.0');
   assert.equal(pkg.type, 'module');
   assert.equal(pkg.license, 'Apache-2.0');
   assert.equal(pkg.dependencies, undefined, 'zero runtime dependencies');
@@ -72,14 +72,21 @@ test('ecosystem documents and machine-readable assets are present', () => {
     'schema/receipt.schema.json', 'schema/approval-attestation.schema.json', 'schema/receipt-bundle.schema.json',
     'schema/chain-checkpoint.schema.json', 'schema/key-rotation.schema.json', 'schema/revocation-list.schema.json',
     'schema/witness-statement.schema.json', 'schema/approval-quorum.schema.json', 'schema/timestamp-evidence.schema.json',
-    'schema/evidence-pack.schema.json',
+    'schema/evidence-pack.schema.json', 'schema/guard-audit-anchor.schema.json', 'schema/evidence-witness.schema.json',
+    'schema/evidence-pack-v2.schema.json',
     'tools/openssl-verifier.ts', 'tools/local-tsa.ts', 'tools/generate-proof-fixtures.ts', 'tools/generate-timestamp-fixture.ts',
-    'tools/README.md',
+    'tools/generate-evidence-v2-vector.ts', 'tools/README.md',
     'vectors/proofs-v1/README.md', 'vectors/proofs-v1/manifest.json', 'vectors/proofs-v1/merkle.json',
     'vectors/proofs-v1/witness-a.json', 'vectors/proofs-v1/quorum-2of3.json',
     'vectors/timestamp-v1/README.md', 'vectors/timestamp-v1/manifest.json', 'vectors/timestamp-v1/receipt.json',
     'vectors/timestamp-v1/evidence-es256.json', 'vectors/timestamp-v1/evidence-rs256.json',
     'vectors/evidence-v1/README.md', 'vectors/evidence-v1/evidence-pack.json',
+    'vectors/evidence-v2/README.md', 'vectors/evidence-v2/manifest.json', 'vectors/evidence-v2/evidence-pack.json',
+    'vectors/evidence-v2/demo-params.json', 'vectors/evidence-v2/keys/test-supply-signing.pub',
+    'vectors/evidence-v2/keys/test-supply-signing.public.jwk.json',
+    'vectors/evidence-v2/keys/test-evidence-v2-issuer-key.public.json',
+    'vectors/evidence-v2/keys/test-evidence-v2-witness-1.public.json',
+    'vectors/evidence-v2/keys/test-evidence-v2-tsa-key.public.json',
     'vectors/receipt-v1/README.md', 'vectors/receipt-v1/manifest.json',
     'vectors/receipt-v1/keys/test-issuer-key.public.json', 'vectors/receipt-v1/keys/test-issuer-key.private.json',
     'vectors/receipt-v1/keys/test-approver-key.public.json', 'vectors/receipt-v1/keys/test-other-key.public.json',
@@ -94,6 +101,9 @@ test('ecosystem documents and machine-readable assets are present', () => {
   assert.match(vectorsReadme, /passes Omni Receipt v1/i);
   const checkpointReadme = readFileSync(join(REPO, 'vectors', 'checkpoint-v1', 'README.md'), 'utf8');
   assert.match(checkpointReadme, /never use .*production/i);
+  const evidenceV2Readme = readFileSync(join(REPO, 'vectors', 'evidence-v2', 'README.md'), 'utf8');
+  assert.match(evidenceV2Readme, /never use .*production/i);
+  assert.match(evidenceV2Readme, /test-only/i);
   const governance = readFileSync(join(REPO, 'GOVERNANCE.md'), 'utf8');
   assert.match(governance, /not an adopted standard/i);
   assert.match(governance, /L1/);

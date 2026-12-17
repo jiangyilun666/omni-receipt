@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "omni-receipt Unified Evidence Pack v2 (evidenceVersion 2)",
+  "description": "Structural JSON Schema for a Unified Evidence Pack, evidenceVersion 2: a SIGNED agent-supply supply attestation (Ed25519), an omni-guard audit chain with its root and an ES256 guard audit anchor, an omni-receipt receipt anchored at that root, evidence witness statements (an independent witness quorum) and an optional timestampVersion 1 RFC 3161 evidence object, linked by the shared evidenceId. Provided for tooling and editor support only. The normative validator is verifyEvidencePack(): this schema cannot check canonical JSON, the supply digest or Ed25519 signature, the evidenceId recomputation, guard event hashes/ids, the audit chain, guard.root, the guard anchor signature, the receipt signature, the approval link, witness signatures/threshold/distinctness, timestamp structure/signature/imprint, or key pinning. It is strict about member names (additionalProperties: false) to mirror the verifier's fail-closed handling; the embedded receipt follows the receipt schema's own rules, the anchor/evidence-witness/timestamp members follow their schemas. Schema-valid does not mean the supply audit or guard were honest: a colluding quorum of the pinned witness keys, or a compromised supply/guard key, can endorse a fabricated pack.",
+  "type": "object",
+  "required": ["evidenceVersion", "evidenceId", "supply", "guard", "receipt", "witnesses"],
+  "properties": {
+    "evidenceVersion": { "const": 2 },
+    "evidenceId": { "$ref": "#/$defs/sha256Hex" },
+    "supply": { "$ref": "#/$defs/signedSupplyAttestation" },
+    "guard": { "$ref": "#/$defs/guardEnvelopeV2" },
+    "receipt": { "$ref": "receipt.schema.json" },
+    "witnesses": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "evidence-witness.schema.json" },
+      "description": "Evidence witness statements. The verifier requires at least threshold DISTINCT pinned witnesses (distinct by key material, keyId and witness.id) that all verify and agree on the exact pack evidenceId/supplyDigest/guardRoot/receiptDigest; every supplied statement must verify."
+    },
+    "timestamp": {
+      "$ref": "timestamp-evidence.schema.json",
+      "description": "Optional timestampVersion 1 evidence. When present, the verifier requires a pinned TSA public key and checks the token, its signature, the imprint (SHA-256(UTF-8(receiptDigest))) and genTime."
+    }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase 64-character SHA-256 hex."
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "format": "date-time",
+      "description": "Canonical UTC timestamp: exactly the output of ECMAScript Date#toISOString(). Calendar validity is checked by the normative verifier, not by this pattern."
+    },
+    "supplySignature": {
+      "type": "object",
+      "description": "Ed25519 signature over the UTF-8 bytes of 'agent-supply-v1:attestation:' + attestationDigest (64 lowercase hex). Not part of the digest body: adding/removing it does not change attestationDigest/supplyDigest/evidenceId.",
+      "required": ["alg", "keyId", "value"],
+      "properties": {
+        "alg": { "const": "Ed25519" },
+        "keyId": { "type": "string", "minLength": 1, "description": "agent-supply key_id (sha256:<hex of raw public key>). A label; checked against expectedSupplyKeyId only if supplied." },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$",
+          "description": "Unpadded base64url of exactly 64 bytes (Ed25519 signature, RFC 8032). The verifier decodes strictly, maps the pinned public key to JWK {kty:'OKP', crv:'Ed25519', x} and verifies with WebCrypto."
+        }
+      },
+      "additionalProperties": false
+    },
+    "signedSupplyAttestation": {
+      "type": "object",
+      "description": "agent-supply Supply Attestation, attestationVersion 1, SIGNED (evidenceVersion 2 requires the signature). attestationDigest = sha256Hex(canonicalJson(supply minus attestationDigest AND signature)).",
+      "required": [
+        "attestationVersion", "kind", "issuedAt", "skill", "verdict", "summary", "findings", "attestationDigest", "signature"
+      ],
+      "properties": {
+        "attestationVersion": { "const": 1 },
+        "kind": { "const": "agent-supply.skill-audit" },
+        "issuedAt": { "$ref": "#/$defs/timestamp" },
+        "skill": {
+          "type": "object",
+          "required": ["name", "version", "files"],
+          "properties": {
+            "name": { "type": "string", "minLength": 1 },
+            "version": { "type": "string", "minLength": 1 },
+            "files": {
+              "type": "array",
+              "description": "Source files the audit read, relative POSIX paths sorted by path; sha256 over raw bytes. The verifier checks types and the digest, not that the paths exist or are sorted.",
+              "items": {
+                "type": "object",
+                "required": ["path", "sha256"],
+                "properties": {
+                  "path": { "type": "string", "minLength": 1 },
+                  "sha256": { "$ref": "#/$defs/sha256Hex" }
+                },
+                "additionalProperties": false
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "verdict": { "enum": ["pass", "fail"] },
+        "summary": {
+          "type": "object",
+          "required": ["errors", "warnings", "info"],
+          "properties": {
+            "errors": { "type": "integer", "minimum": 0 },
+            "warnings": { "type": "integer", "minimum": 0 },
+            "info": { "type": "integer", "minimum": 0 }
+          },
+          "additionalProperties": false
+        },
+        "findings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["severity", "code", "message"],
+            "properties": {
+              "severity": { "enum": ["error", "warning", "info"] },
+              "code": { "type": "string", "minLength": 1 },
+              "message": { "type": "string", "minLength": 1 },
+              "field": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "attestationDigest": {
+          "$ref": "#/$defs/sha256Hex",
+          "description": "sha256Hex(canonicalJson(supply minus attestationDigest and signature))."
+        },
+        "signature": { "$ref": "#/$defs/supplySignature" }
+      },
+      "additionalProperties": false
+    },
+    "guardEventV2": {
+      "type": "object",
+      "description": "One omni-guard audit event (0.3.0 shape). Hashed fields: seq, prevHash, ts, type, actor, agent, action, service, resource, riskLevel, verdict, result, paramsMasked, reasonKeys and the optional string fields (empty string when absent), plus evidenceId ONLY when present. id and hash are not hashed; evidenceVersion 2 requires id = 'evt-' + seq zero-padded to 6 digits (checked by the verifier) and rejects unknown members.",
+      "required": [
+        "id", "seq", "prevHash", "hash", "ts", "type", "actor", "agent", "action", "service", "resource",
+        "riskLevel", "verdict", "result", "paramsMasked", "reasonKeys"
+      ],
+      "properties": {
+        "id": { "type": "string", "pattern": "^evt-[0-9]{6}$", "description": "Display id; evidenceVersion 2 requires exactly 'evt-' + seq padded to 6 digits. The pattern is structural only." },
+        "seq": { "type": "integer", "minimum": 1 },
+        "prevHash": { "$ref": "#/$defs/sha256Hex" },
+        "hash": { "$ref": "#/$defs/sha256Hex" },
+        "ts": { "type": "number" },
+        "type": { "enum": ["blocked", "approval_requested", "approval_approved", "approval_denied", "executed"] },
+        "actor": { "type": "string" },
+        "agent": { "type": "string" },
+        "action": { "type": "string" },
+        "service": { "type": "string" },
+        "resource": { "type": "string" },
+        "riskLevel": { "enum": ["low", "medium", "high"] },
+        "verdict": { "enum": ["allow", "confirm", "approve", "block"] },
+        "result": { "enum": ["success", "failure", "blocked", "pending", "approved", "denied"] },
+        "paramsMasked": { "type": "object" },
+        "reasonKeys": { "type": "array", "items": { "type": "string" } },
+        "requestId": { "type": "string" },
+        "errorCode": { "type": "string" },
+        "approvalId": { "type": "string" },
+        "approver": { "type": "string" },
+        "fingerprint": { "type": "string" },
+        "note": { "type": "string" },
+        "evidenceId": { "type": "string", "description": "Optional evidence identity (hashed only when present; must equal pack.evidenceId on the matching executed event)." }
+      },
+      "additionalProperties": false
+    },
+    "guardEnvelopeV2": {
+      "type": "object",
+      "description": "omni-guard audit chain, root and signed guard audit anchor. root is the last event's hash (or 64 zeros for an empty chain, but an executed event is required); the anchor must bind root and audit length.",
+      "required": ["audit", "root", "anchor"],
+      "properties": {
+        "audit": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/guardEventV2" }
+        },
+        "root": { "$ref": "#/$defs/sha256Hex" },
+        "anchor": { "$ref": "guard-audit-anchor.schema.json" }
+      },
+      "additionalProperties": false
+    }
+  }
+}

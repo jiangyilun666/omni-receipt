@@ -1,0 +1,17 @@
+{
+  "name": "test-evidence-v2-tsa-key",
+  "role": "tsa-es256",
+  "keyId": "test-evidence-v2-tsa-key",
+  "testOnly": true,
+  "warning": "TEST ONLY: produced by tools/local-tsa.ts with a committed test key. Not a trusted timestamp; never use in production.",
+  "publicKeyJwk": {
+    "key_ops": [
+      "verify"
+    ],
+    "ext": true,
+    "kty": "EC",
+    "x": "9dQXmoWcuu7eJMNtio7EpjeYpTsQYx65cAyxWZatAbc",
+    "y": "W0zAsSUcpBKLkcy7TeBO7toxFhFKKOa1VO46SbSB38A",
+    "crv": "P-256"
+  }
+}

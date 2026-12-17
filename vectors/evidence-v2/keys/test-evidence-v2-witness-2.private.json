@@ -1,0 +1,15 @@
+{
+  "name": "test-evidence-v2-witness-2",
+  "role": "witness",
+  "keyId": "test-evidence-v2-witness-2",
+  "keyFingerprint": "ced2e9514c6d9d44bdc231985f042dc35a91643fac047aed333fb858a0eb4e69",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed PRIVATE key for the omni-receipt evidence-v2 fixture. TEST ONLY — fixed key for omni-receipt evidence-v2 fixture and local demos. Never use it in production.",
+  "privateKeyJwk": {
+    "kty": "EC",
+    "crv": "P-256",
+    "x": "00QPM4HyfnDxNgVQtQB1FtC7SQPuTRXZuuCK-OmaNB4",
+    "y": "xiLhSJbQQ0NGMjKwTdwlr-O-OuElijMZgstx48nwxZw",
+    "d": "b2B5pJ9EwFG3sfNOF5n-XzbLS0deEZCLFz8h-nWRTqs"
+  }
+}

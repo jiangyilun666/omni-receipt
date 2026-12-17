@@ -1,0 +1,12 @@
+{
+  "name": "test-supply-signing",
+  "role": "supply-ed25519",
+  "keyId": "sha256:f8320f1a8bb03f04a945125d11da38b22703707ebe6799e9baf9d09d2bc56d69",
+  "testOnly": true,
+  "warning": "TEST ONLY — fixed key for omni-receipt evidence-v2 fixture and local demos. Never use it in production.",
+  "publicKeyJwk": {
+    "kty": "OKP",
+    "crv": "Ed25519",
+    "x": "rWh_Y5SBdiM3dto9TNRHqRFqE1ReCZm850MacAYTkls"
+  }
+}

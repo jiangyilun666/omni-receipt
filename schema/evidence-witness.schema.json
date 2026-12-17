@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "omni-receipt Evidence Witness Statement (evidenceWitnessVersion 1)",
+  "description": "Structural JSON Schema for an evidence witness statement (evidenceWitnessVersion 1), as defined by SPEC.md of omni-receipt 0.6.x. An independent witness key signs a claim that an Evidence Pack identity (evidenceId) is backed by supplyDigest, guardRoot and receiptDigest at issuedAt. Provided for tooling and editor support only: the normative validator is verifyEvidenceWitnessStatement() / verifyEvidenceWitnessQuorum(): this schema cannot check canonical JSON, the statement digest, the ES256 signature, pinned witness keys, expected head values, freshness, quorum threshold or distinctness. It is strict about member names (additionalProperties: false) to mirror the verifier. Trust comes from pinned witness keys, never from witness.keyId/id/name; there is no gossip transport or public log, and a colluding quorum of pinned witness keys can endorse a fabricated pack.",
+  "type": "object",
+  "required": [
+    "evidenceWitnessVersion", "kind", "evidenceId", "supplyDigest", "guardRoot", "receiptDigest", "issuedAt", "witness", "signature"
+  ],
+  "properties": {
+    "evidenceWitnessVersion": { "const": 1 },
+    "kind": { "const": "evidence-pack" },
+    "evidenceId": {
+      "$ref": "#/$defs/sha256Hex",
+      "description": "Shared evidence identity: sha256Hex(canonicalJson({action, paramsFingerprint, supplyDigest}))."
+    },
+    "supplyDigest": {
+      "$ref": "#/$defs/sha256Hex",
+      "description": "agent-supply signed supply attestation's attestationDigest."
+    },
+    "guardRoot": {
+      "$ref": "#/$defs/sha256Hex",
+      "description": "omni-guard audit root (guard.root), endorsed by the guard audit anchor."
+    },
+    "receiptDigest": {
+      "$ref": "#/$defs/sha256Hex",
+      "description": "receiptDigest(receipt) = SHA-256(canonicalJson(receipt.body))."
+    },
+    "issuedAt": { "$ref": "#/$defs/timestamp" },
+    "witness": {
+      "type": "object",
+      "required": ["keyId"],
+      "properties": {
+        "keyId": { "type": "string", "minLength": 1, "description": "Label of the witness key; must match a key in the verifier's pinned witnessKeys map. A label, not a trust anchor." },
+        "id": { "type": "string", "description": "Optional witness/operator identity label. Quorum logic treats statements sharing an id as one witness." },
+        "name": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "signature": { "$ref": "#/$defs/signature" }
+  },
+  "additionalProperties": false,
+  "$defs": {
+    "sha256Hex": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "Lowercase 64-character SHA-256 hex."
+    },
+    "timestamp": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
+      "format": "date-time",
+      "description": "Canonical UTC timestamp: exactly the output of ECMAScript Date#toISOString(). Calendar validity is checked by the normative verifier, not by this pattern."
+    },
+    "signature": {
+      "type": "object",
+      "required": ["alg", "value"],
+      "properties": {
+        "alg": { "const": "ES256" },
+        "value": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$",
+          "description": "Unpadded base64url of exactly 64 bytes (IEEE-P1363 r||s) over the UTF-8 string 'omni-receipt-v1:evidence-witness:' + sha256Hex(canonicalJson(body without signature)). The normative verifier checks the decoded length and the signature itself."
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}
