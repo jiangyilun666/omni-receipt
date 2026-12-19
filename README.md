@@ -1,5 +1,7 @@
 # omni-receipt
 
+**中文说明：[README.zh-CN.md](README.zh-CN.md)**
+
 **Agent Action Receipts — portable, offline-verifiable proof of what an AI agent was authorised to do, and what it did.**
 
 A receipt binds two signatures around one action: the **issuer** (the agent host, gateway or tool runner) signs a record of the action, its parameters fingerprint, the policy decision and the outcome; the **approver** (a human, or a key acting for one) separately countersigns the exact action and parameters they approved. Anyone holding the two public keys can check the claim offline.
