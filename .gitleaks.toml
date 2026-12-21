@@ -1,0 +1,10 @@
+# gitleaks config — reviewed test vectors only.
+# vectors/** contains deliberately generated test signing keys and conformance vectors;
+# they are public test material, not production credentials.
+# Real secrets must never be added to allowlists.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Public test signing keys / vectors"
+paths = ['''vectors/''']
