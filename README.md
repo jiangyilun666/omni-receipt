@@ -1,5 +1,8 @@
 # omni-receipt
 
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/jiangyilun666/omni-receipt/badge)](https://scorecard.dev/viewer/?uri=github.com/jiangyilun666/omni-receipt)
+
+
 **中文说明：[README.zh-CN.md](README.zh-CN.md)**
 
 **Agent Action Receipts — portable, offline-verifiable proof of what an AI agent was authorised to do, and what it did.**
