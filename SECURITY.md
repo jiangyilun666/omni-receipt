@@ -3,6 +3,7 @@
 - **Reporting:** use GitHub **Security → Advisories → Report a vulnerability** on this repository
   (private). Do not post exploit details in a public issue. This is a volunteer preview with no
   bug bounty; reports are acknowledged as promptly as practical.
+- **Fallback email:** **3688079239@qq.com** (if the private report button is unavailable).
 - **Scope:** this package defines a receipt/bundle format and helpers: canonical JSON, SHA-256,
   ECDSA P-256 (ES256) signatures over domain-separated digests, approval attestations, receipt /
   chain / bundle verification, signed chain checkpoints, signed key-rotation statements, signed
